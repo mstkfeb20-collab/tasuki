@@ -1,21 +1,23 @@
 # ステータス遷移 lint（F5・F16・F18）のルール定義（雛形）
 # 共通ステータス（docs/status-design.md）間の遷移ごとに条件を定義する。
-# enforce: block = 遷移を止める（ツール側で事前に止められる場合）
-#          flag  = 遷移後に検知し、コメントとラベルで知らせる（事後検知）
+# tasuki はツールに手を入れないため、遷移そのものは止めない（docs/architecture.md 7章）。
+# enforce: notify   = 違反を検知したらコメントとTeamsで知らせる（E1）
+#          escalate = 期限・回数を超えたらPMに上げる（E2）
+# 遷移の判定は影のステータス（docs/status-design.md）に対して行う。
 
 version: 1
 transitions:
   - from: NEW
     to: WAIT_ACCEPT
     rule: readiness            # lint/rules/readiness.yaml を評価
-    enforce: block
+    enforce: notify
 
   - from: WAIT_ASSIGN
     to: TRIAGE
     name: 受け取り拒否
     require: [reject_reason, missing_items]
     deny_if: readiness_passed
-    enforce: block
+    enforce: notify
 
   - from: INVESTIGATING
     to: WAIT_INFO
@@ -31,7 +33,7 @@ transitions:
     require_any:
       - [judge_meeting_id, judge_result]
       - [express_approver, post_report_flag]   # 特急ルート
-    enforce: block
+    enforce: notify
 
   - from: [REVIEW, APPROVAL, RETEST]
     to: FIXING
@@ -44,7 +46,7 @@ transitions:
     to: WAIT_DEPLOY
     require: [cause_category, injected_phase]
     ai_check: F16              # 内容の妥当性は AI が判定（flag のみ）
-    enforce: block
+    enforce: notify
 
   - from: WAIT_RELEASE
     to: RELEASE_APPROVAL
@@ -54,7 +56,7 @@ transitions:
     to: RELEASED
     require: [release_judge_id]
     version_check: all_retested
-    enforce: block
+    enforce: notify
 
   - from: "*"
     to: REJECTED

@@ -1,226 +1,249 @@
 # アーキテクチャ設計（Redmine / Jira）
 
-対象のチケット管理ツールは、まず Redmine と Jira の 2 つ。Jira は Data Center（インターネット経由で到達可能）を主対象とし、将来のクラウド移行に備えて Cloud も同じアダプタで扱えるようにする。
+対象のチケット管理ツールは、まず Redmine と Jira（Data Center、インターネット経由で到達可能）の 2 つ。
+
+**tasuki はチケット管理ツールに外付けする。** ツールのワークフロー、カスタムフィールド、プラグイン、Automation、Forge は使わない。ツールに求めるのは次の 2 つだけ。
+
+| ツールに求めること | 必須か | 用途 |
+|---|---|---|
+| API 用アカウント（チケットの読み取りとコメントの書き込み） | 必須 | 履歴の取得、lint 結果や AI の提案をコメントで返す |
+| Webhook の登録 | 任意 | 反応を速くする。登録できなければ差分ポーリングだけで動く |
 
 ## 1. 目的
 
-tasuki がチケット管理ツールの上で実現するのは次の 4 つ。
-
 | 能力 | 中身 | 関係するドキュメント |
 |---|---|---|
-| 計測 | ステータスの遷移を集め、時間の区分ごとの滞留時間・往復回数・ボール保持時間を出す | [kpi.md](kpi.md) |
-| lint | 受け取り基準と遷移条件を判定し、止めるか知らせる | [status-design.md](status-design.md)、`lint/rules/` |
-| AI | F1〜F19 の機能を、チケットのイベントを起点に動かす | [ai-functions.md](ai-functions.md) |
+| 計測 | 遷移と周辺の信号を集め、時間の区分ごとの滞留時間・往復回数・ボール保持時間を出す | [kpi.md](kpi.md) |
+| lint | 受け取り基準と遷移条件を判定し、知らせる | [status-design.md](status-design.md)、`lint/rules/` |
+| AI | F1〜F19 の機能を、イベントを起点に動かす | [ai-functions.md](ai-functions.md) |
 | 可視化 | 実績で `model/flow.yaml` の所要時間を置き換え、ビューアで見る | `viewer/` |
 
 ## 2. 設計の原則
 
-1. **チケットが襷そのもの**。正しい状態はチケット管理ツールにだけ置き、tasuki は派生データ（遷移履歴、集計、lint の結果）だけを持つ
-2. **ゾーンのあいだはチケット経由でしか受け渡さない**。直営ゾーンとベンダーゾーンをネットワークで直接つながない。ログの要約もコードの解析結果も、チケットのコメントとして渡す
-3. **AI はステータスを動かさない**。AI は提案をコメントに書くだけで、襷を渡すのは人。lint だけが遷移を止められる
-4. **ツールの違いはアダプタで吸収する**。lint・計測・AI の中身は、共通ステータス（status-design.md）の上で一度だけ書く
-5. **先に読むだけ、後から止める**。最初は読み取り専用で計測し、事前ブロックは効果が確認できたルールだけに入れる
+1. **ツールには手を入れない**。既存のワークフローとステータスはそのまま使い、細かい状態は tasuki が持つ
+2. **チケットのコメントを共通の通り道にする**。lint の結果、AI の提案、ゾーン間の受け渡しはすべてコメントで行う。コメントはどのツールにも必ずあり、記録として残る
+3. **ゾーンのあいだはチケット経由でしか受け渡さない**。直営ゾーンとベンダーゾーンを直接つながない
+4. **AI はステータスを動かさない**。提案をコメントに書くだけで、襷を渡すのは人
+5. **止めるのではなく、見えるようにする**。強制は通知と KPI の公開で行い、遷移そのものは止めない（必要になった場合の選択肢は 7 章）
 
-## 3. 全体構成
+## 3. 影のステータス
+
+既存のツールのステータスは粗いことが多く、「情報待ち」「環境枠待ち」「方針承認待ち」のような待ちの状態がない。ツールにステータスを足さない代わりに、tasuki が複数の信号から**影のステータス**（[status-design.md](status-design.md) の共通ステータス）を組み立てる。
 
 ```mermaid
 flowchart LR
-  subgraph TRK["チケット管理ツール（正）"]
+  S1["ツールのステータス変化"] --> E["状態推定エンジン"]
+  S2["担当者の変化"] --> E
+  S3["対象バージョンの設定"] --> E
+  S4["コメント内の tasuki コマンド"] --> E
+  S5["環境予約・会議予定（M365）"] --> E
+  S6["tasuki 画面・Teams での操作"] --> E
+  E --> SS[("影のステータス<br/>ボール保持組織・往復回数")]
+```
+
+| 共通ステータス | 主な信号 |
+|---|---|
+| WAIT_ACCEPT / TRIAGE | ツールの「新規」と、開発管理による最初のコメント・担当者設定 |
+| WAIT_ASSIGN | 協力会社のグループに担当が移った時点から、協力会社の担当者が決まるまで |
+| WAIT_INFO | `/tasuki 情報依頼` コマンドから、回答コメント（`/tasuki 回答` または宛先本人のコメント）まで |
+| WAIT_ENV / WAIT_DEPLOY | 試験環境の予約（tasuki 画面または M365 の予約表にチケット番号を付ける）から、予約枠の開始まで |
+| WAIT_JUDGE | 判定会議の議題に載った時点から、`/tasuki 判定` コマンドまで |
+| WAIT_RELEASE | 対象バージョン（Fix Version）が設定された時点から、リリース判定まで |
+
+### tasuki コマンド
+
+ツールに項目を足さず、構造化した情報はコメントの 1 行目に書くコマンドで受け取る。プレーンテキストなので Redmine でも Jira でもそのまま使える。
+
+```
+/tasuki 情報依頼 宛先=起票者 項目=発生時刻,ジョブID,入力データの所在
+/tasuki 回答
+/tasuki 受け取り拒否 理由=必須情報不足 不足=再現手順
+/tasuki 判定 結果=恒久対処 会議=2026-12-10故障判定
+/tasuki 原因 分類=設計漏れ 混入工程=詳細設計
+/tasuki 差し戻し 理由=テスト不足
+```
+
+コマンドを手で書くのが負担な場合は、tasuki の画面か Teams（Copilot Studio）から入力し、tasuki が本人の名前を明記したうえでコメントとして代理投稿する。
+
+## 4. 全体構成
+
+```mermaid
+flowchart LR
+  subgraph TRK["チケット管理ツール（手を入れない）"]
     RM[(Redmine)]
-    JR[(Jira)]
+    JR[(Jira DC)]
   end
 
   subgraph DZ["直営ゾーン"]
-    AD["Tracker Adapter<br/>redmine / jira"]
-    IN["Ingest<br/>Webhook受信＋差分ポーリング"]
-    MP["Status Mapper<br/>ツールのステータス→共通ステータス"]
-    ES[("Event Store<br/>遷移履歴")]
-    MT["Metrics Engine<br/>滞留・往復・ボール保持"]
-    LT["Lint Engine<br/>lint/rules を評価"]
-    AR1["Agent Runner（直営）<br/>F2 F3 F4 F7 F8 F10 F12 F16 F18 F19"]
-    VW["Viewer<br/>flow.yaml＋実績"]
+    AD["Tracker Adapter<br/>読み取り＋コメント"]
+    IN["Ingest<br/>差分ポーリング（＋任意で Webhook）"]
+    SE["状態推定エンジン<br/>影のステータス"]
+    ES[("Event Store")]
+    MT["Metrics Engine"]
+    LT["Lint Engine"]
+    API["tasuki API"]
+    UI["tasuki 画面<br/>ビューア・入力フォーム"]
+    AR1["Agent Runner（直営）"]
     LOG[("試験環境ログ")]
-    KB[("ナレッジ基盤 B1<br/>過去故障・設計書")]
+    KB[("ナレッジ基盤")]
+  end
+
+  subgraph M365["M365"]
+    CS["Teams / Copilot Studio"]
+    CAL["予定表・環境予約"]
   end
 
   subgraph VZ["ベンダーゾーン"]
-    AR2["Agent Runner（ベンダー）<br/>F6 F9 F11 F13 F15 F17"]
+    AR2["Agent Runner（ベンダー）"]
     SRC[("ソースコード")]
   end
 
-  LLM["LLM エンドポイント"]
-
   RM & JR <--> AD
-  AD --> IN --> MP --> ES --> MT --> VW
-  ES --> LT
-  LT -- "コメント・ラベル" --> AD
-  ES -- "起動イベント" --> AR1
-  AR1 -- "結果をコメント" --> AD
-  AR1 --- LOG
-  AR1 --- KB
+  AD --> IN --> SE --> ES --> MT
+  CAL --> SE
+  ES --> LT -- "コメント・通知" --> AD
+  ES --> AR1 -- "コメント" --> AD
+  AR1 --- LOG & KB
+  API --- ES & MT & AD
+  UI --> API
+  CS -- "カスタムコネクタ" --> API
   AR2 -- "チケットAPI（ベンダー権限）" --> TRK
   AR2 --- SRC
-  AR1 & AR2 --> LLM
 ```
-
-### コンポーネント
 
 | コンポーネント | 役割 |
 |---|---|
-| Tracker Adapter | ツールごとの差を吸収する唯一の層。チケット・履歴の取得、コメント・項目・ラベルの書き込み、イベントの受信を行う |
-| Ingest | Webhook を受け、取りこぼしに備えて更新日時による差分ポーリングでも突き合わせる。ツールのイベントを `TransitionEvent` に正規化する |
-| Status Mapper | `mapping/redmine.yaml`・`mapping/jira.yaml` に従い、ツールのステータスを共通ステータスと `flow.yaml` の工程に対応づける |
-| Event Store | 遷移、ボール保持組織の変化、遷移時点の項目値を追記型で保存する。最初は SQLite、複数チームで使う段階で PostgreSQL |
-| Metrics Engine | 共通ステータスごとの滞留時間、時間区分ごとの合計、往復回数、組織ごとのボール保持時間、差し戻し回数を出す。結果を `metrics.json` として書き出し、ビューアが `flow.yaml` の仮置き値を置き換えて表示する |
-| Lint Engine | `lint/rules/` を評価する。事前ブロックの実装（後述）からも同じルールを呼ぶ |
-| Agent Runner | ゾーンごとに 1 つ置く。イベントに応じて AI 機能を動かし、結果をコメントに書く。コメントには `[tasuki:F7]` のような印を付け、AI 利用の記録（B4）を兼ねる |
+| Tracker Adapter | ツールごとの差を吸収する唯一の層。チケット・履歴・コメントの読み取りと、コメントの書き込みだけを行う |
+| Ingest | 更新日時による差分ポーリングを基本とし、Webhook が登録できる環境では併用して反応を速くする |
+| 状態推定エンジン | 3 章の信号から影のステータス、ボール保持組織、往復回数を組み立てる。判定の規則は `mapping/` に置く |
+| Event Store | 影のステータスの遷移、コマンド、lint の結果を追記型で保存する。最初は SQLite、複数チームで使う段階で PostgreSQL |
+| Metrics Engine | 共通ステータスごとの滞留時間、往復回数、組織ごとのボール保持時間、差し戻し回数を出し、`metrics.json` として書き出す |
+| Lint Engine | `lint/rules/` を評価し、結果をコメントと Teams の通知で返す |
+| tasuki API・画面 | ビューア、コマンドの入力フォーム、Copilot Studio の接続口 |
+| Agent Runner | ゾーンごとに 1 つ置き、イベントに応じて AI 機能を動かしてコメントで返す。コメントに `[tasuki:F7]` のような印を付け、AI 利用の記録（B4）を兼ねる |
 
-## 4. 共通データモデル
+## 5. 共通データモデル
+
+ツールのカスタムフィールドに置いていた項目は、すべて tasuki の側で持つ。
 
 ```
-Ticket          { id, tool, key, faultType, commonStatus, ballHolderOrg,
-                  loopCount, sendbackCount, fixVersion, aiUsed[] }
-TransitionEvent { ticketId, from, to, at, actor, actorOrg, fields{} }
+Ticket          { id, tool, key, faultType, shadowStatus, toolStatus,
+                  ballHolderOrg, loopCount, sendbackCount, fixVersion, aiUsed[] }
+Signal          { ticketId, kind, at, actor, actorOrg, payload{} }
+                  # kind: tool_status | assignee | version | command | reservation | meeting
+ShadowTransition{ ticketId, from, to, at, cause(signalId) }
 StepDuration    { ticketId, commonStatus, flowStep, category, hours }
-LintResult      { ticketId, rule, transition, result, enforce, at }
+LintResult      { ticketId, rule, result, notifiedAt }
 AgentRun        { ticketId, function, zone, startedAt, finishedAt, commentRef }
 ```
 
-`StepDuration` を工程ごとに集計した値が、そのまま `flow.yaml` の `hours` の実績になる。
+## 6. Redmine と Jira の違い
 
-## 5. Redmine と Jira の違い
+外付けにしたことで、ツールの違いはアダプタの中だけになる。
 
-| 観点 | Redmine | Jira Data Center（主対象） | Jira Cloud（移行後） |
+| 観点 | Redmine | Jira Data Center | Jira Cloud（移行後） |
 |---|---|---|---|
-| イベント | 7.0 以降は標準の Webhook（チケットなど）。6.x 以前は redmine_webhook プラグインか、更新日時による差分ポーリング | 管理画面の Webhook | 標準の Webhook |
-| 認証 | API キー | 個人アクセストークン（PAT、8.14 以降） | API トークン／OAuth |
-| 遷移履歴 | `issues/{id}.json?include=journals` の journals から status_id の変化を読む | REST API v2 の `expand=changelog` | `/rest/api/3/issue/{key}/changelog` |
-| 必須項目の事前ブロック | ワークフローの「フィールドに対する権限」で、ステータス×ロールごとに必須にできる | 標準の「フィールド必須」バリデーター | 同左 |
-| 複雑な条件の事前ブロック | Redmine プラグイン（Ruby）を作る。作らない場合は事後検知 | 導入済みのアドオン（ScriptRunner など）があれば使う。新規開発はしない（後述） | Forge の `jira:workflowValidator`（会社管理プロジェクトのみ） |
-| ボール保持組織 | リスト型カスタムフィールド。担当者にグループを割り当てる設定も使える | 選択型カスタムフィールド | 選択型カスタムフィールド。Automation で担当者から自動設定もできる |
-| 往復回数 | tasuki が数えて数値カスタムフィールドに書き戻す | 同左 | 同左（Automation でも数えられる） |
-| リリースの束ね | 対象バージョン | Fix Version | Fix Version |
-| 協力会社の閲覧範囲 | ロールとプロジェクトの権限 | 権限スキームと課題セキュリティ | 同左 |
-| 配置 | オンプレミス。tasuki も同じネットワークに置ける | インターネット経由で到達できるため、tasuki の置き場所は自由。Webhook の受け口は Jira から届く場所に置く | Webhook の受け口を外から届く場所に置く |
+| 認証 | API キー | 個人アクセストークン（8.14 以降） | API トークン |
+| 履歴の取得 | `issues/{id}.json?include=journals` | REST API v2 の `expand=changelog` | REST API v3 の changelog |
+| 差分の取得 | `updated_on` で絞り込み | JQL の `updated >=` | 同左 |
+| コメントの書き込み | `PUT issues/{id}.json` の notes | `POST issue/{key}/comment` | 同左 |
+| Webhook（任意） | 7.0 以降の標準機能 | 管理画面の Webhook | 標準の Webhook |
 
-### Jira Data Center の扱い
+Jira Data Center は 2029 年 3 月にサポートが終わるが、tasuki はツールに何も組み込まないため、クラウドへ移ってもアダプタを切り替えるだけで済む。Microsoft 標準の Jira コネクタは Data Center の認証に対応していないため、Copilot Studio からは tasuki API を経由する。
 
-Atlassian は Data Center 製品のサポート終了を 2029 年 3 月 28 日と発表しており、Marketplace への新しい Data Center アプリの登録も 2025 年 12 月で締め切られている。そのため次の方針を取る。
+## 7. lint の強制方式
 
-- Data Center 向けの事前ブロック（T2）は新規に作らない。T1（標準の必須化）と T3（事後検知）だけで運用する
-- アダプタは REST API v2（Data Center）と v3（Cloud）の両方に対応させ、クラウド移行時はアダプタの切り替えと Forge バリデーターの追加だけで済むようにする
-- Microsoft の Power Automate／Copilot Studio 標準の Jira コネクタは Jira Cloud 向けで、Data Center の PAT では認証できない。M365 側から Jira を触る場合は、Jira に直接つながず tasuki の API を経由する（7 章）
+遷移は止めず、次の 3 段階で効かせる。
 
-## 6. lint の強制方式
-
-ルールの中身は `lint/rules/` に 1 つだけ持ち、強制の仕方を 3 段階に分ける。
-
-| 段階 | 仕組み | 向いているルール |
+| 段階 | 仕組み | 例 |
 |---|---|---|
-| T1 ツール標準の必須化 | Redmine のフィールド権限、Jira の標準バリデーター | 単純な必須項目（差し戻し理由、却下理由区分、対象バージョン） |
-| T2 事前ブロック | Redmine：プラグイン／Jira DC：導入済みアドオンがある場合のみ／Jira Cloud：Forge バリデーター | 故障の種類で変わる受け取り基準（F1）、受け取り拒否の禁止、判定会議 ID の必須化 |
-| T3 事後検知 | Webhook → Lint Engine → コメントとラベル（`tasuki:lint-NG`）で通知 | 上記以外すべて。往復回数のエスカレーション、AI による妥当性判定（F16）、バージョン全件の再テスト確認（F18） |
+| E1 その場で知らせる | 違反を検知したら、チケットにコメントし、ボールを持っている人に Teams で通知する | 必須情報が足りないまま受付に進んだ |
+| E2 期限で上げる | 期限を超えた待ち、規定回数を超えた往復を PM にエスカレーションする | 情報待ちが 3 往復に達した |
+| E3 見えるようにする | 違反率・往復回数・ボール保持時間を組織別にビューアと定例で公開する | 受け取り拒否率が協力会社ごとに見える |
 
-最初は T1 と T3 で始め、事後検知で違反が多いと分かったルールだけを T2 に上げる。T3 では遷移を自動で戻さない（現場の混乱が大きいため）。
+E1〜E3 で足りない場合の選択肢として、ステータスの変更権限を API 用アカウントだけに絞り、遷移はすべて tasuki 画面・Teams から行う「ゲート方式」がある。強制力は最も強いが、ツールの権限設定を変えることになり、現場の操作も変わるため、外付けの方針とは相反する。違反が E1〜E3 で減らないことを確認してから検討する。
 
-Lint Engine は TypeScript で書く。Forge のバリデーターも JavaScript／TypeScript なので、T2 と T3 で同じ判定コードを使える。Redmine プラグインからは、Lint Engine を HTTP で呼ぶ形にする。
-
-## 7. 実行ゾーンとデータ境界（B2）
+## 8. 実行ゾーンとデータ境界（B2）
 
 | ゾーン | 置くもの | 触れるデータ | 渡し方 |
 |---|---|---|---|
-| 直営ゾーン | Agent Runner（直営）、Lint Engine、計測一式 | チケット、試験環境のログ、ナレッジ基盤 | ログの要約（F7）はマスキングしてからチケットのコメントに書く。生ログはチケットに添付しない |
-| ベンダーゾーン | Agent Runner（ベンダー） | ソースコード、チケット（ベンダー権限で読める範囲だけ） | 解析結果（F6・F9・F11）をチケットのコメントに書く |
+| 直営ゾーン | tasuki 本体、Agent Runner（直営） | チケット、試験環境のログ、ナレッジ基盤、M365 | ログの要約（F7）はマスキングしてからコメントに書く。生ログは添付しない |
+| ベンダーゾーン | Agent Runner（ベンダー） | ソースコード、チケット（ベンダー用アカウントで読める範囲） | 解析結果（F6・F9・F11）をコメントに書く |
 
-- 2 つのゾーンのあいだに直接の通信路を作らない。受け渡しはすべてチケット上に残るので、何がいつ誰に渡ったかが監査できる
-- マスキングの規則（個人情報、顧客データ、認証情報）は直営ゾーンで持ち、F7 の出力に必ず適用する
-- LLM の呼び出し先はゾーンごとに決める。データの持ち出し条件が違うため、同じエンドポイントを前提にしない
-- 協力会社は同じチケット管理ツールに直接アカウントを持つため、ベンダー側の Agent Runner はベンダー用アカウントの権限でチケット API を直接読む（同期の仕組みは不要）
+- 2 つのゾーンのあいだに直接の通信路を作らない。受け渡しはすべてチケット上に残る
+- 協力会社は同じチケット管理ツールに直接アカウントを持つため、ベンダー側の Agent Runner はそのアカウントの権限で API を読む
+- LLM の呼び出し先はゾーンごとに決める
 
 ### LLM と M365 の使い分け
 
-直営ゾーンでは M365（Copilot、Copilot Studio）と Claude、ベンダーゾーンでは Copilot か Claude を使う想定。役割を次のように分ける。
+| 役割 | 担い手 |
+|---|---|
+| イベント駆動の自動処理（F1〜F4、F7、F8、F16、F18、F19） | Agent Runner（コード）から Claude などの API を呼ぶ |
+| 人が話しかける窓口、コマンドの入力、判定会議の準備（F12） | Teams の Copilot Studio エージェント（tasuki API をカスタムコネクタで呼ぶ） |
+| コードを読む解析（F6、F9、F11、F13、F15、F17） | ベンダーゾーンの Claude Code／GitHub Copilot |
 
-| 役割 | 担い手 | 理由 |
-|---|---|---|
-| イベント駆動の自動処理（F1〜F4、F7、F8、F16、F18、F19） | Agent Runner（コード）から Claude などの API を呼ぶ | Webhook を起点に確実に動かし、マスキングや lint と同じ処理系に置くため |
-| 人が話しかける窓口（チケットの状況確認、判定会議の準備、品質分析の深掘り） | Copilot Studio のエージェント（Teams） | 直営のメンバーが普段使う場所で使え、議事録や会議資料（F12）を M365 側に残せるため |
-| コードを読む解析（F6、F9、F11、F13、F15、F17） | ベンダーゾーンの Agent Runner から Claude Code／GitHub Copilot | ソースコードがベンダー環境にあり、外に出さずに済むため |
+## 9. AI 機能の起動
 
-Copilot Studio からは Redmine・Jira に直接つながず、tasuki の API を 1 本のカスタムコネクタとして呼ぶ。こうすると、ツールの違いや Jira Data Center の認証の問題を Copilot Studio 側で抱えずに済み、AI 利用の記録（B4）もすべて tasuki に集まる。
-
-```mermaid
-flowchart LR
-  T["Teams / Copilot Studio"] -- "カスタムコネクタ" --> API["tasuki API"]
-  API --> ES[("Event Store・Metrics")]
-  API --> AD["Tracker Adapter"]
-  AD --> RM[(Redmine)] & JR[(Jira DC)]
-```
-
-## 8. AI 機能の起動
-
-Agent Runner は共通ステータスへの遷移をきっかけに動く。結果はコメントで返し、ステータスは動かさない。
+影のステータスへの遷移をきっかけに動き、結果はコメントで返す。
 
 | きっかけ | 動く機能 | ゾーン |
 |---|---|---|
-| NEW に入る | F3 起票支援、F1 受け取り基準 lint | 直営 |
+| 起票された | F3 起票支援、F1 受け取り基準 lint | 直営 |
 | F1 が不合格 | F2 不足情報の質問生成 | 直営 |
 | TRIAGE に入る | F4 トリアージ | 直営 |
 | INVESTIGATING に入る | F6 故障解析 | ベンダー |
-| WAIT_INFO に入る | F7 境界越えのログ要約、F8 ログ取得手順 | 直営 |
+| `/tasuki 情報依頼` | F7 境界越えのログ要約、F8 ログ取得手順 | 直営 |
 | REPRODUCING を出る | F9 ログ解析 | ベンダー |
 | WAIT_SPEC に入る | F10 仕様照合 | 直営 |
 | PLANNING に入る | F11 影響分析（himotoki 連携） | ベンダー |
-| WAIT_JUDGE に入る | F12 判定資料の生成 | 直営 |
+| 判定会議の議題に載る | F12 判定資料の生成 | 直営 |
 | FIXING に入る | F13 修正・テスト生成 | ベンダー |
 | REVIEW に入る | F15 AI レビュー（F14 の静的解析は CI 側） | ベンダー |
-| APPROVAL を出る | F16 原因分類チェック | 直営 |
+| `/tasuki 原因` | F16 原因分類チェック | 直営 |
 | RETEST に入る | F17 回帰テストの選定 | ベンダー |
-| RELEASE_APPROVAL に入る | F18 リリース判定 lint、F12 | 直営 |
-| CLOSED に入る | F19 品質記録 | 直営 |
+| リリース判定の前 | F18 リリース判定 lint、F12 | 直営 |
+| クローズされた | F19 品質記録 | 直営 |
 
-## 9. リポジトリ構成（予定）
+## 10. リポジトリ構成（予定）
 
 ```
 tasuki/
 ├─ model/flow.yaml
-├─ mapping/              redmine.yaml, jira.yaml（ステータス・項目IDの対応表）
+├─ mapping/              redmine.yaml, jira.yaml（ツールのステータス→影のステータスの規則）
 ├─ lint/rules/
 ├─ packages/
-│  ├─ core/             共通モデル、Lint Engine、Metrics Engine（TypeScript）
+│  ├─ core/             共通モデル、状態推定、Lint Engine、Metrics Engine（TypeScript）
 │  ├─ adapter-redmine/
 │  ├─ adapter-jira/
-│  ├─ ingest/           Webhook受信と差分ポーリング
+│  ├─ ingest/           差分ポーリングと Webhook 受信
+│  ├─ api/              tasuki API（画面・Copilot Studio の接続口）
 │  └─ agent-runner/     ゾーンごとに配置
-├─ integrations/
-│  ├─ jira-forge/       T2 事前ブロック（Forge バリデーター）
-│  └─ redmine-plugin/   T2 事前ブロック（Ruby、Lint Engine を HTTP で呼ぶ）
 ├─ viewer/
 └─ docs/
 ```
 
-## 10. 段階導入
+## 11. 段階導入
 
-| フェーズ | やること | 成果 |
+| フェーズ | やること | ツールに求めること |
 |---|---|---|
-| P0 計測 | マッピング定義、読み取り専用の Ingest（ポーリング）、Metrics Engine | 実績の所要時間で `flow.yaml` を置き換えたビューア |
-| P1 事後 lint | T1 の必須化、T3 の事後検知、ボール保持組織と往復回数の自動記録 | やり取り KPI の計測開始 |
-| P2 往復対策の AI | 直営ゾーンで F2・F3・F4・F7 | 往復回数と受け取り拒否率の変化 |
-| P3 解析系の AI | ベンダーゾーンで F6・F9・F11・F13（B2 の合意後） | AI 効果 KPI・AI 品質 KPI |
-| P4 事前ブロック | 違反の多いルールだけを T2 へ | 受け取り拒否と承認漏れの解消 |
+| P0 計測 | 読み取り専用のポーリング、ツールのステータスだけで粗い計測 | 読み取り用アカウント |
+| P1 影のステータス | tasuki コマンド、環境予約・会議予定の取り込み、往復回数とボール保持の計測 | コメント書き込み |
+| P2 事後 lint | E1〜E3 の通知・エスカレーション・公開 | 同上 |
+| P3 往復対策の AI | 直営ゾーンで F2・F3・F4・F7、Copilot Studio の窓口 | 同上 |
+| P4 解析系の AI | ベンダーゾーンで F6・F9・F11・F13（B2 の合意後） | ベンダー用アカウント |
 
-## 11. 決定事項と未決事項
+## 12. 決定事項と未決事項
 
 決定事項
 
-- Redmine：バージョン・プラグイン導入とも問題なし
-- Jira：Data Center と思われ、インターネット経由で到達できる（URL が `*.atlassian.net` でなければ Data Center）
-- 協力会社：同じチケット管理ツールに直接アカウントを持つ
-- LLM：Copilot または Claude。直営ゾーンは M365（Copilot、Copilot Studio）も利用可
+- ツールのワークフロー、カスタムフィールド、プラグイン、Automation、Forge は使わず外付けにする
+- Redmine：問題なし。Jira：Data Center と思われ、インターネット経由で到達できる
+- 協力会社は同じチケット管理ツールに直接アカウントを持つ
+- LLM は Copilot または Claude。直営ゾーンは M365（Copilot、Copilot Studio）も利用可
 
 未決事項
 
-- Jira Data Center のバージョン（PAT が使える 8.14 以上か）と、ScriptRunner などのアドオンが入っているか
-- Jira のクラウド移行の予定（2029 年のサポート終了までの計画）
-- ベンダーゾーンで使う LLM の契約主体（自社が用意するか、協力会社の契約か）と、データの持ち出し条件
-- 既存ワークフローをどこまで変えてよいか（待ちステータスの追加が通るか）
+- 既存のツールのステータスと担当者の運用（影のステータスをどこまで推定できるかが決まる）
+- 試験環境の予約をどこで管理しているか（M365 の予定表、Excel、専用ツール）
+- 判定会議の議題・結果をどこに残しているか
+- ベンダーゾーンで使う LLM の契約主体と、データの持ち出し条件
