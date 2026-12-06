@@ -1,6 +1,6 @@
 # アーキテクチャ設計（Redmine / Jira）
 
-対象のチケット管理ツールは、まず Redmine と Jira（Data Center、インターネット経由で到達可能）の 2 つ。
+対象のチケット管理ツールは、まず Redmine と Jira（Cloud と思われる。URL が `*.atlassian.net` なら Cloud）の 2 つ。Jira Data Center も同じアダプタで扱えるようにしておく。
 
 **tasuki はチケット管理ツールに外付けする。** ツールのワークフロー、カスタムフィールド、プラグイン、Automation、Forge は使わない。ツールに求めるのは次の 2 つだけ。
 
@@ -71,7 +71,7 @@ flowchart LR
 flowchart LR
   subgraph TRK["チケット管理ツール（手を入れない）"]
     RM[(Redmine)]
-    JR[(Jira DC)]
+    JR[(Jira)]
   end
 
   subgraph DZ["直営ゾーン"]
@@ -141,7 +141,7 @@ AgentRun        { ticketId, function, zone, startedAt, finishedAt, commentRef }
 
 外付けにしたことで、ツールの違いはアダプタの中だけになる。
 
-| 観点 | Redmine | Jira Data Center | Jira Cloud（移行後） |
+| 観点 | Redmine | Jira Data Center | Jira Cloud（主対象） |
 |---|---|---|---|
 | 認証 | API キー | 個人アクセストークン（8.14 以降） | API トークン |
 | 履歴の取得 | `issues/{id}.json?include=journals` | REST API v2 の `expand=changelog` | REST API v3 の changelog |
@@ -149,7 +149,7 @@ AgentRun        { ticketId, function, zone, startedAt, finishedAt, commentRef }
 | コメントの書き込み | `PUT issues/{id}.json` の notes | `POST issue/{key}/comment` | 同左 |
 | Webhook（任意） | 7.0 以降の標準機能 | 管理画面の Webhook | 標準の Webhook |
 
-Jira Data Center は 2029 年 3 月にサポートが終わるが、tasuki はツールに何も組み込まないため、クラウドへ移ってもアダプタを切り替えるだけで済む。Microsoft 標準の Jira コネクタは Data Center の認証に対応していないため、Copilot Studio からは tasuki API を経由する。
+tasuki はツールに何も組み込まないため、Jira が Cloud でも Data Center でも、違いはアダプタの認証と API のバージョンだけになる。Copilot Studio からは、どちらの場合も tasuki API を経由する。Cloud なら Microsoft 標準の Jira コネクタも使えるが、直接つなぐと AI 利用の記録（B4）や lint が tasuki を通らなくなるため使わない。
 
 ## 7. lint の強制方式
 
@@ -257,7 +257,7 @@ tasuki/
 決定事項
 
 - ツールのワークフロー、カスタムフィールド、プラグイン、Automation、Forge は使わず外付けにする
-- Redmine：問題なし。Jira：Data Center と思われ、インターネット経由で到達できる
+- Redmine：問題なし。Jira：ドメインに Atlassian が見えるため Cloud と思われる（`*.atlassian.net` で確定）
 - 協力会社は同じチケット管理ツールに直接アカウントを持つ
 - LLM は Copilot または Claude。直営ゾーンは M365（Copilot、Copilot Studio）も利用可
 
