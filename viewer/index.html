@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>tasuki フロービューア</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 実務の分析資料。新聞のグラフィック面の落ち着き
+   IDEA: バリューストリームマップ（工程と待ちを時間の性質で並べる現場の図）
+   PICTURE: 左→右に流れる5レーンのスイムレーン。時間の性質で塗り分け、AIが効く作業だけをピンクに
+   COLOUR and TYPE: ice地にink、アクセントはhot pink。Space Grotesk＋Inter＋Noto Sans JP
+   LAYOUT: 結論と数字→全幅スイムレーン→内訳→KPI設計→前提値の編集 */
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#dff1f7);--paper:light-dark(#f4fbfd,#0b3140);--muted:light-dark(#3d5c68,#9fc2cf);--line:light-dark(#06222e2e,#dff1f72e);--work:#ff2e7e;--wait:#5bbad8;--band:light-dark(#d3eaf2,#0a2b38)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,"Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Space Grotesk","Noto Sans JP",sans-serif;font-weight:700;line-height:1.2;text-wrap:balance;margin:0}
+h1{font-size:clamp(26px,3.3vw,40px)}h2{font-size:clamp(20px,2.2vw,26px);margin-bottom:14px}
+.band{padding:clamp(24px,3.5vw,52px) max(4vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:72px}
+.note{font-size:13px;color:var(--muted)}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--work);outline-offset:2px}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}th{font-size:13px;color:var(--muted);font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+
+<style>
+.hd{padding-bottom:12px}.lede{max-width:72ch;margin:12px 0 0;font-size:17px}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:20px;border-top:2px solid var(--ink)}
+.figs div{padding:10px 16px 2px 0}.figs b{display:block;font:700 clamp(26px,3vw,38px)/1.15 "Space Grotesk",sans-serif;white-space:nowrap}.figs b.hot{color:var(--work)}
+.figs span{font-size:13px;color:var(--muted)}
+@media(max-width:760px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<header class="band hd"><div class="wrap">
+<h1>故障対応のリードタイムは、AIが触れない「待ち」と「固定枠」が大半を占める</h1>
+<p class="lede" id="lede"></p>
+<div class="figs">
+<div><b id="fTot">–</b><span>起票→クローズ（現状、1日＝8h換算）</span></div>
+<div><b id="fWork">–</b><span id="fWorkL">人の作業時間</span></div>
+<div><b id="fAfter" class="hot">–</b><span>AI適用後のリードタイム</span></div>
+<div><b id="fCut" class="hot">–</b><span id="fCutL">リードタイム短縮率</span></div>
+</div>
+<p class="note">数値はすべて model/flow.yaml の仮置きサンプルです。flow.yaml を実績に置き換えるか、ページ下の「前提値」で調整すると、図と数字がすべて追従します。</p>
+</div></header>
+
+<style>
+.dg{padding-top:8px}
+.tb{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.lg{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;list-style:none;margin:0;padding:0}
+.lg i{display:inline-block;width:16px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:6px}
+.tg{min-height:44px;padding:0 16px;border-radius:8px;border:1.5px solid var(--ink);background:transparent;cursor:pointer;white-space:nowrap}
+.sv{overflow-x:auto;background:var(--paper);border-radius:10px;border:1px solid var(--line)}
+.sv svg{display:block}.sv.fit svg{width:100%;height:auto}
+.sv text{font-family:Inter,"Noto Sans JP",sans-serif}
+.n-work rect{fill:var(--work)}.n-work text{fill:#06222e}
+.n-wait rect{fill:var(--wait)}.n-wait text{fill:#06222e}
+.n-fixed rect{fill:var(--ink)}.n-fixed text{fill:var(--bg)}
+.n-proc rect{fill:url(#hatch);stroke:var(--ink);stroke-width:1.5}.n-proc text{fill:var(--ink)}
+.n-br rect{stroke:var(--ink);stroke-width:1.4;stroke-dasharray:4 3;opacity:.82}
+.ed{fill:none;stroke:var(--ink);stroke-width:1.3}.ed.br,.ed.ex{stroke-dasharray:5 4}.ed.bk,.ed.lp{stroke:var(--work);stroke-dasharray:5 4;stroke-width:1.5}
+.dg figure{margin:0}.dg figcaption{margin-top:10px;max-width:90ch}
+</style>
+<section class="band dg"><div class="wrap">
+<div class="tb">
+<ul class="lg">
+<li><i style="background:var(--work)"></i>作業（人の手・AIで縮む候補）</li>
+<li><i style="background:var(--wait)"></i>待ち（引継ぎ・回答）</li>
+<li><i style="background:var(--ink)"></i>固定（会議・環境枠・リリース窓）</li>
+<li><i style="background:repeating-linear-gradient(45deg,var(--muted) 0 1.5px,var(--paper) 1.5px 5px);outline:1.5px solid var(--ink)"></i>手順固定（反映・リリース作業）</li>
+<li><i style="outline:1.5px dashed var(--ink)"></i>分岐（一部のチケットのみ）</li>
+</ul>
+<button class="tg" id="fitBtn" aria-pressed="false">全体を1画面で表示</button>
+</div>
+<figure>
+<div class="sv" id="sv"></div>
+<figcaption class="note">左から右へ時間が流れます。レーンは担当、上の帯はフェーズです。各工程の下の数字は仮置きの所要時間と、AIが効く度合い（大・中・小）。工程にカーソルを合わせると、AIの当て方が出ます。ピンクの点線は差し戻し・受け取り拒否・情報不足の往復、黒の点線は分岐と特急ルートです。往復ループの工程は「1往復あたりの時間×往復回数」で計算しています。</figcaption>
+</figure>
+</div></section>
+
+<style>
+.br{display:grid;grid-template-columns:88px minmax(0,1fr) 72px;align-items:center;gap:12px;margin:10px 0}
+.br span{font-size:14px;font-weight:600}.br b{font:700 20px "Space Grotesk",sans-serif;text-align:right;white-space:nowrap}
+.tr{display:flex;height:42px;background:transparent}
+.tr i{display:flex;align-items:center;justify-content:center;font-style:normal;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden}
+.ct td:nth-child(n+2):nth-child(-n+5),.ct th:nth-child(n+2):nth-child(-n+5){text-align:right;white-space:nowrap}
+.sw{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:8px;vertical-align:-1px}
+.why{max-width:72ch;margin-top:18px}
+</style>
+<section class="band" style="background:var(--paper)"><div class="wrap">
+<h2>内訳：AIで縮むのはピンクの部分だけ</h2>
+<div id="bars"></div>
+<div class="scroll"><table class="stack ct" id="ctab"></table></div>
+<p class="why">作業時間を半分にしても、待ちと固定枠が変わらなければ、リードタイムはほとんど縮みません。並列化しても直列部分で上限が決まる、アムダールの法則と同じ構造です。リードタイムそのものを縮めたいなら、環境枠の配分、会議の開催頻度、リリース窓といった固定枠を制度として見直す必要があります。これはAI導入のKPIとは別の目標として持つべきものです。</p>
+</div></section>
+
+<style>
+.kp td:first-child{font-weight:600;white-space:nowrap}
+.kp .yes{color:var(--work);font-weight:600}
+.pre{margin:20px 0 0;padding-left:1.2em;max-width:80ch}.pre li{margin:6px 0}
+</style>
+<section class="band"><div class="wrap">
+<h2>KPIの持ち方：時間の性質ごとに分けて測る</h2>
+<div class="scroll"><table class="stack kp">
+<thead><tr><th>KPIの種類</th><th>対象の時間</th><th>指標の例</th><th>AIで動くか・改善の手段</th></tr></thead>
+<tbody>
+<tr><td>AI効果KPI</td><td>作業（ピンク）</td><td>原因特定のタッチタイム（原因調査中＋ログ解析の滞留）、修正・単体テストのタッチタイム、対処方針・影響見積の作成時間</td><td><span class="yes">動く。</span>AI導入の効果はここで測る</td></tr>
+<tr><td>AI品質KPI</td><td>作業（ピンク）</td><td>原因特定のやり直し率、一次レビュー以降の差し戻し率、デグレ・再発率</td><td><span class="yes">動く。</span>速くなった代わりに質が落ちていないかの歯止め</td></tr>
+<tr><td>フローKPI</td><td>待ち（水色）</td><td>受付待ち、割当待ち、顧客回答待ちの滞留時間</td><td>原則動かない。通知、自動割当、応答SLAで改善</td></tr>
+<tr><td>やり取りKPI</td><td>往復ループ（作業＋待ち）</td><td>情報不足による往復回数、組織ごとのボール保持時間、受け取り拒否率、起票lintの不合格率</td><td><span class="yes">一部動く。</span>不足情報の検知（lint＋AI）と境界越えの要約で往復そのものを減らす。受け取り基準の合意が前提</td></tr>
+<tr><td>制度KPI</td><td>固定（濃色）</td><td>環境枠待ち、判定会議待ち、リリース待ちの滞留時間</td><td>動かない。環境の増設、枠の配分ルール、会議の開催頻度、リリース窓、特急ルートで改善</td></tr>
+<tr><td>自動化KPI</td><td>手順固定（斜線）</td><td>資材反映、商用リリース作業の所要時間</td><td>AIエージェントでは動かない。CI/CD・リリース自動化で改善</td></tr>
+<tr><td>結果KPI</td><td>全体</td><td>起票→クローズのリードタイム、期限内クローズ率</td><td>上の積み上げの結果。目標は、このページの短縮率を上限の目安にして逆算する</td></tr>
+</tbody></table></div>
+<ul class="pre">
+<li>計測の前提として、待ちと固定枠をそれぞれ独立したステータスにし、遷移時刻を全件記録します。ステータスごとの滞留時間が、そのまま区分ごとの時間になります。</li>
+<li>AIを使ったかどうかをチケットの項目で持ちます。同じ時期に使った群と使わなかった群で、作業時間と品質を比べられます。</li>
+<li>分岐（仕様判断・顧客回答）と品質分析は、本流のリードタイムとは分けて集計します。</li>
+<li>情報待ちは、いまボールを持っている組織を担当欄で明示し、往復のたびにカウントします。故障解析エージェントも情報が足りなければ同じところで止まるため、往復の少なさはAI効果の前提条件として見ます。</li>
+</ul>
+</div></section>
+
+<style>
+.fn td:first-child{white-space:nowrap;color:var(--muted);font-size:13px}
+.fn td:nth-child(2){font-weight:600}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;margin:1px 2px 1px 0}
+.t-ai{background:var(--work);color:#06222e}.t-lint{border:1.5px solid var(--ink)}.t-base{background:var(--band);color:var(--muted)}
+.fn .big{color:var(--work);font-weight:700}
+.fn tr.grp td{font-weight:700;color:var(--ink);font-size:14px;padding-top:18px;border-bottom:2px solid var(--ink)}
+</style>
+<section class="band" id="fn"><div class="wrap">
+<h2>AI機能一覧：ルールで白黒がつくものはlintに、判断が要るものはAIに</h2>
+<p class="note" style="margin-top:-6px;max-width:80ch">同じチケット管理の仕組みに組み込む前提で、lint（ルールによる機械判定）と共通基盤もAI機能の一部として並べています。lintはAIより先に、安く確実に回すものです。【大】は試算でAI効果「大」とした工程に効く機能です。</p>
+<div class="scroll"><table class="stack fn">
+<thead><tr><th>No</th><th>機能</th><th>種別</th><th>対象工程</th><th>中身</th><th>効く時間</th></tr></thead>
+<tbody>
+<tr class="grp"><td colspan="6">起票・受付・情報のやり取り</td></tr>
+<tr><td>F1</td><td>受け取り基準lint</td><td><span class="tag t-lint">lint</span></td><td>起票、受付、担当割当</td><td>故障の種類ごとに必須の情報（ログ、再現手順、環境、発生日時、版数）がそろっているかを判定。満たさなければ受付に進めない。満たしていればベンダーは受け取りを拒めない</td><td>往復ループ、受け取り拒否</td></tr>
+<tr><td>F2</td><td>不足情報の質問生成</td><td><span class="tag t-ai">AI</span></td><td>起票、情報のやり取り</td><td>F1で落ちた項目と故障の内容から、起票者に聞くべき質問を具体的に作る。ベンダーの「追加で欲しい情報」も同じ形式で整える</td><td>往復ループ</td></tr>
+<tr><td>F3</td><td>起票支援</td><td><span class="tag t-ai">AI</span></td><td>起票</td><td>ログ・画面・環境情報を自動で添付し、自由記述から再現手順を構造化する</td><td>作業、往復ループ</td></tr>
+<tr><td>F4</td><td>トリアージ</td><td><span class="tag t-ai">AI</span></td><td>受付・振り分け</td><td>重複・類似の故障を検知し、重要度と振り分け先を提案する</td><td>作業</td></tr>
+<tr><td>F5</td><td>ステータス遷移lint</td><td><span class="tag t-lint">lint</span></td><td>全工程</td><td>必須項目のない遷移を止める。承認待ちは会議IDがないと抜けられない。ボール保持者を明示し、往復を数え、期限を超えたら自動でエスカレーションする</td><td>往復ループ、待ち</td></tr>
+<tr class="grp"><td colspan="6">原因特定</td></tr>
+<tr><td>F6</td><td>故障解析<span class="big">【大】</span></td><td><span class="tag t-ai">AI</span></td><td>原因調査（ベンダー環境）</td><td>コード、変更差分、設計書、過去の故障を横断して原因の候補を出す</td><td>作業</td></tr>
+<tr><td>F7</td><td>境界越えのログ要約</td><td><span class="tag t-ai">AI</span><span class="tag t-base">基盤</span></td><td>情報のやり取り、再現試験</td><td>直営側で動き、試験環境のログを解析してマスキングした要約だけをベンダーに渡す。アクセスできない情報をめぐる押し付け合いをなくす</td><td>往復ループ、作業</td></tr>
+<tr><td>F8</td><td>ログ取得手順の生成</td><td><span class="tag t-ai">AI</span></td><td>再現試験・ログ取得</td><td>故障の内容から、何をどう取ればよいかを手順として生成する。取り直しを減らす</td><td>手順固定、往復ループ</td></tr>
+<tr><td>F9</td><td>ログ解析<span class="big">【大】</span></td><td><span class="tag t-ai">AI</span></td><td>ログ解析・原因確定</td><td>大量のログから異常箇所を抜き出し、時系列に整理して原因の候補と結びつける</td><td>作業</td></tr>
+<tr><td>F10</td><td>仕様照合</td><td><span class="tag t-ai">AI</span></td><td>仕様判断（分岐）</td><td>仕様書や過去のQAと照らし合わせ、仕様起因かどうかの判定案を出す</td><td>作業</td></tr>
+<tr class="grp"><td colspan="6">対処方針・修正・レビュー</td></tr>
+<tr><td>F11</td><td>影響分析<span class="big">【大】</span></td><td><span class="tag t-ai">AI</span></td><td>対処方針・影響見積</td><td>修正箇所から影響範囲、修正規模、必要なテスト範囲を出す</td><td>作業</td></tr>
+<tr><td>F12</td><td>判定資料の生成</td><td><span class="tag t-ai">AI</span></td><td>故障判定会議、リリース判定会議</td><td>対象の一覧、論点、推奨案をまとめる。判断そのものは人が行う</td><td>作業（会議準備）</td></tr>
+<tr><td>F13</td><td>修正・テスト生成<span class="big">【大】</span></td><td><span class="tag t-ai">AI</span></td><td>修正・単体テスト</td><td>修正コードと単体テストを作る</td><td>作業</td></tr>
+<tr><td>F14</td><td>静的解析・規約lint</td><td><span class="tag t-lint">lint</span></td><td>一次レビューの前（CI）</td><td>コーディング規約と既知の危険パターンを機械で落とす。AIレビューと人のレビューは、lintを通ったものだけを見る</td><td>作業、差し戻し</td></tr>
+<tr><td>F15</td><td>AIレビュー</td><td><span class="tag t-ai">AI</span></td><td>一次レビュー</td><td>影響の見落とし、テスト不足、修正方針とのずれを指摘する</td><td>作業、差し戻し</td></tr>
+<tr><td>F16</td><td>原因分類チェック</td><td><span class="tag t-lint">lint</span><span class="tag t-ai">AI</span></td><td>修正承認</td><td>原因分類・混入工程の入力漏れや矛盾はlintで止め、内容の妥当性はAIが判定する</td><td>作業</td></tr>
+<tr class="grp"><td colspan="6">試験・リリース・クローズ</td></tr>
+<tr><td>F17</td><td>回帰テストの選定</td><td><span class="tag t-ai">AI</span></td><td>再テスト・回帰確認</td><td>F11の影響分析の結果から、再テストの範囲を決める</td><td>作業</td></tr>
+<tr><td>F18</td><td>リリース判定lint</td><td><span class="tag t-lint">lint</span></td><td>リリース待ち、リリース判定会議</td><td>束ねたチケットが全件再テスト済みか、切り戻し手順と承認記録がそろっているかを機械で確認する</td><td>作業（会議準備）</td></tr>
+<tr><td>F19</td><td>品質記録・分析</td><td><span class="tag t-ai">AI</span></td><td>クローズ、品質分析</td><td>クローズ時の項目を自動で入力し、原因の傾向や収束状況、往復の多い故障の種類を分析する</td><td>作業（LT外）</td></tr>
+<tr class="grp"><td colspan="6">共通基盤</td></tr>
+<tr><td>B1</td><td>ナレッジ基盤</td><td><span class="tag t-base">基盤</span></td><td>全体</td><td>過去の故障、設計書、コード、ログを検索できるようにする。F2〜F11の多くがここに依存する</td><td>—</td></tr>
+<tr><td>B2</td><td>実行場所とデータ境界</td><td><span class="tag t-base">基盤</span></td><td>原因特定</td><td>ログは直営の試験環境、コードはベンダー環境にある。エージェントをどこで動かし、何を持ち出してよいかを決める。F6・F7・F9の前提</td><td>—</td></tr>
+<tr><td>B3</td><td>チケット連携</td><td><span class="tag t-base">基盤</span></td><td>全体</td><td>ステータスの遷移や項目の入力をAPIで行う。lintをチケット管理の中で動かすための入口</td><td>—</td></tr>
+<tr><td>B4</td><td>AI利用の記録</td><td><span class="tag t-base">基盤</span></td><td>全体</td><td>どのチケットでどの機能を使ったかを残す。AI効果KPIの比較にそのまま使う</td><td>—</td></tr>
+</tbody></table></div>
+</div></section>
+
+<style>
+.rates{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px 24px;margin-bottom:18px}
+.rates label{display:grid;gap:4px;font-size:14px}.rates input{width:100%;accent-color:var(--work);min-height:32px}
+.rates output{font:700 18px "Space Grotesk",sans-serif}
+.et select,.et input{min-height:40px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:4px 8px;font-size:16px}
+.et input{width:88px;text-align:right}.et tr.dim td{opacity:.7}
+.acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+@media(max-width:700px){.rates{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" style="background:var(--paper)" id="settings"><div class="wrap">
+<h2>前提値：実績に置き換える</h2>
+<p class="note" style="margin-top:-6px">AI効果の「大・中・小」それぞれで、その工程の時間が何%縮むと見込むかを設定します。工程ごとの時間・区分・AI効果も編集できます。変更はこのブラウザにだけ保存されます。</p>
+<div class="rates">
+<label>AI効果「大」の短縮率<input type="range" id="r3" min="0" max="90" step="5"><output id="o3"></output></label>
+<label>AI効果「中」の短縮率<input type="range" id="r2" min="0" max="90" step="5"><output id="o2"></output></label>
+<label>AI効果「小」の短縮率<input type="range" id="r1" min="0" max="90" step="5"><output id="o1"></output></label>
+<label>情報不足による往復回数（現状の平均）<input type="range" id="rn" min="0" max="6" step="0.5"><output id="on"></output></label>
+<label>lint＋AIで減らせる往復の割合<input type="range" id="rr" min="0" max="90" step="5"><output id="or"></output></label>
+</div>
+<div class="scroll"><table class="stack et" id="etab"></table></div>
+<div class="acts"><button class="tg" id="reset">初期値に戻す</button><button class="tg" id="copy">表をコピー（TSV）</button><span class="note" id="msg" role="status"></span></div>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/js-yaml/4.1.0/js-yaml.min.js"></script>
+<script>
+{
+let LANES=[],PH=[],DEF=[],E=[];
+const CAT={work:'作業（人の手）',wait:'待ち（引継ぎ・回答）',fixed:'固定（会議・枠・リリース窓）',proc:'手順固定（反映・リリース作業）'};
+const CATC={work:'var(--work)',wait:'var(--wait)',fixed:'var(--ink)',proc:'repeating-linear-gradient(45deg,var(--muted) 0 1.5px,var(--paper) 1.5px 5px)'};
+const CATT={work:'#06222e',wait:'#06222e',fixed:'var(--bg)',proc:'var(--ink)'};
+const FIX={work:'AIエージェント（解析・修正・レビュー支援）',wait:'通知・自動割当・応答SLA',fixed:'環境増設・枠配分、会議頻度、リリース窓、特急ルート',proc:'CI/CD・リリース自動化'};
+const AIL=['なし','小','中','大'];
+const KEY='tasuki-viewer-v1';let DR={3:60,2:30,1:10,n:2,rr:50};
+const RK=[['r3',3],['r2',2],['r1',1],['rn','n'],['rr','rr']];
+const $=id=>document.getElementById(id);
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const r1=v=>Math.round(v*10)/10;
+const fmt=h=>r1(h)+'h';
+const days=h=>r1(h/8)+'日';
+let S=[],R={};
+function load(){S=DEF.map(d=>({...d}));R={...DR};
+ try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j){(j.s||[]).forEach(x=>{const d=S.find(y=>y.id===x.id);if(d){d.h=+x.h||0;if(CAT[x.c])d.c=x.c;d.ai=Math.min(3,Math.max(0,+x.ai||0))}});if(j.r)Object.keys(R).forEach(k=>{const v=+j.r[k];if(j.r[k]!=null&&isFinite(v))R[k]=v})}}catch(e){}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify({s:S.map(d=>({id:d.id,h:d.h,c:d.c,ai:d.ai})),r:R}))}catch(e){}}
+function calc(){const by={work:[0,0],wait:[0,0],fixed:[0,0],proc:[0,0]},lp=[0,0];let tot=0,aft=0;const na=R.n*(1-R.rr/100);
+ S.filter(d=>!d.f).forEach(d=>{const b=d.h*(d.loop?R.n:1),a=d.h*(d.loop?na:1)*(1-(d.ai?R[d.ai]:0)/100);tot+=b;aft+=a;by[d.c][0]+=b;by[d.c][1]+=a;if(d.loop){lp[0]+=b;lp[1]+=a}});return{tot,aft,by,lp,na}}
+
+const LX=136,SW=118,NW=100,NH=58,TOP=56,LH=100;
+let NS=0,W=0,LB=0,CH=0,H=0;
+function pos(d){const li=LANES.findIndex(l=>l[0]===d.l);const x=LX+d.s*SW+(SW-NW)/2,y=TOP+li*LH+(LH-NH)/2;return{x,y,cx:x+NW/2,cy:y+NH/2}}
+function draw(){
+ const P={};S.forEach(d=>P[d.id]=pos(d));
+ let o=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="故障対応フローのスイムレーン。5つのレーンに26の工程を時間の流れに沿って左から右へ並べ、工程を時間の性質で色分けしている"><defs>
+<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" style="fill:var(--paper)"/><line x1="0" y1="0" x2="0" y2="6" style="stroke:var(--muted);stroke-width:1.6"/></pattern>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9z" style="fill:var(--ink)"/></marker>
+<marker id="ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9z" style="fill:var(--work)"/></marker></defs>`;
+ LANES.forEach((l,i)=>{const y=TOP+i*LH;o+=`<rect x="0" y="${y}" width="${W}" height="${LH}" style="fill:${i%2?'transparent':'var(--band)'}"/><text x="14" y="${y+LH/2}" dominant-baseline="central" style="fill:var(--ink);font-size:13px;font-weight:600">${esc(l[1])}</text>`});
+ o+=`<line x1="${LX-4}" y1="${TOP}" x2="${LX-4}" y2="${LB}" style="stroke:var(--ink);stroke-width:1"/><text x="14" y="28" dominant-baseline="central" style="fill:var(--muted);font-size:12px">時間の流れ →</text>`;
+ PH.forEach(([n,a,b],i)=>{const x=LX+a*SW,w=(b-a+1)*SW;o+=`<rect x="${x+2}" y="10" width="${w-4}" height="34" rx="4" style="fill:${i%2?'var(--band)':'transparent'};stroke:var(--line)"/><text x="${x+w/2}" y="27" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink);font-size:13px;font-weight:600">${esc(n)}</text>`;
+  if(a>0)o+=`<line x1="${x}" y1="${TOP}" x2="${x}" y2="${LB}" style="stroke:var(--line);stroke-dasharray:3 4"/>`});
+ E.forEach(([a,b,k])=>{const p=P[a],q=P[b];let d;
+  if(k==='bk'){d=`M${p.cx} ${p.y+NH}V${CH}H${q.cx}V${q.y+NH+2}`}
+  else if(k==='lp'){d=`M${p.cx} ${p.y}V${p.y-12}H${q.cx}V${q.y-2}`}
+  else{const off=k==='ex'?18:0,x1=p.x+NW,y1=p.cy+off,x2=q.x-2,y2=q.cy+off;
+   if(y1===y2)d=`M${x1} ${y1}H${x2}`;else{const xm=q.x-(SW-NW)/2+(k==='br'?-5:0);d=`M${x1} ${y1}H${xm}V${y2}H${x2}`}}
+  o+=`<path class="ed ${k||''}" d="${d}" marker-end="url(#${k==='bk'||k==='lp'?'ahp':'ah'})"/>`});
+ o+=`<text x="${P.q1.cx+8}" y="${TOP+3*LH+LH/2}" dominant-baseline="central" style="fill:var(--work);font-size:12px;font-weight:600">情報不足の往復 ×${r1(R.n)}回</text>`;
+ o+=`<text x="${(P.s4.cx+P.s5.cx)/2}" y="${CH+14}" text-anchor="middle" dominant-baseline="central" style="fill:var(--work);font-size:12px;font-weight:600">受け取り拒否</text>`;
+ const ex1=P.s12.x+NW,ex2=P.s15.x;
+ o+=`<text x="${(ex1+ex2)/2}" y="${P.s12.cy+8}" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink);font-size:11px">特急：PM即決・事後報告</text>`;
+ o+=`<text x="${(P.s15.cx+P.s20.cx)/2}" y="${CH+14}" text-anchor="middle" dominant-baseline="central" style="fill:var(--work);font-size:12px;font-weight:600">差し戻し（NG）</text>`;
+ S.forEach(d=>{const p=P[d.id],lines=d.t.split('\n');
+  const meta=d.f==='out'?'LT外・定例':`${fmt(d.h)}${d.loop?'×'+r1(R.n)+'回':''}${d.ai?'・AI'+AIL[d.ai]:''}${d.f==='br'?'・分岐':''}`;
+  o+=`<g class="n-${d.c}${d.f?' n-br':''}"><title>${esc(d.t.replace('\n',' '))}（${esc(CAT[d.c])}）：${esc(d.n)}</title><rect x="${p.x}" y="${p.y}" width="${NW}" height="${NH}" rx="6"/>`;
+  const y0=lines.length>1?p.cy-15:p.cy-8;
+  lines.forEach((t,i)=>{o+=`<text x="${p.cx}" y="${y0+i*15}" text-anchor="middle" dominant-baseline="central" style="font-size:12px;font-weight:600">${esc(t)}</text>`});
+  o+=`<text x="${p.cx}" y="${y0+lines.length*15+2}" text-anchor="middle" dominant-baseline="central" style="font-size:11px">${esc(meta)}</text></g>`});
+ $('sv').innerHTML=o+'</svg>';
+}
+function seg(by,ix,tot){return ['work','wait','proc','fixed'].map(k=>{const v=by[k][ix],w=tot?v/tot*100:0;
+ return `<i style="width:${w}%;background:${CATC[k]};color:${CATT[k]}" title="${esc(CAT[k])} ${fmt(v)}">${w>6?fmt(v):''}</i>`}).join('')}
+function render(){
+ const c=calc(),w=c.by.work,cut=c.tot?(1-c.aft/c.tot)*100:0,wcut=w[0]?(1-w[1]/w[0])*100:0,share=c.tot?(1-w[0]/c.tot)*100:0;
+ $('fTot').textContent=days(c.tot);$('fWork').textContent=fmt(w[0]);$('fWorkL').textContent=`人の作業時間（全体の${Math.round(c.tot?w[0]/c.tot*100:0)}%）`;
+ $('fAfter').textContent=days(c.aft);$('fCut').textContent=Math.round(cut)+'%';$('fCutL').textContent=`リードタイム短縮率（作業時間は${Math.round(wcut)}%短縮）`;
+ $('lede').textContent=`仮置きの数値では、AIで人の作業時間が${Math.round(wcut)}%縮んでも、起票からクローズまでのリードタイムは${Math.round(cut)}%しか縮まない。全体の${Math.round(share)}%を占める待ち・固定枠・定型作業は、故障解析エージェントを入れても変わらないからだ。さらに、情報不足によるやり取りの往復（平均${r1(R.n)}回）だけで${fmt(c.lp[0])}を使っている。往復を減らす仕組み（lint＋AI）は、待ちまで縮められる数少ない打ち手になる。`;
+ $('bars').innerHTML=`<div class="br"><span>現状</span><div class="tr">${seg(c.by,0,c.tot)}</div><b>${days(c.tot)}</b></div><div class="br"><span>AI適用後</span><div class="tr">${seg(c.by,1,c.tot)}</div><b>${days(c.aft)}</b></div>`;
+ $('ctab').innerHTML='<thead><tr><th>区分</th><th>現状</th><th>AI適用後</th><th>差</th><th>構成比（現状）</th><th>縮める手段</th></tr></thead><tbody>'+['work','wait','fixed','proc'].map(k=>{const b=c.by[k];
+  return `<tr><td><span class="sw" style="background:${CATC[k]}"></span>${esc(CAT[k])}</td><td>${fmt(b[0])}</td><td>${fmt(b[1])}</td><td>${b[0]-b[1]>0.05?'−'+fmt(b[0]-b[1]):'0h'}</td><td>${Math.round(c.tot?b[0]/c.tot*100:0)}%</td><td>${esc(FIX[k])}</td></tr>`}).join('')+'</tbody>';
+ RK.forEach(([id,k])=>{$('o'+id.slice(1)).textContent=r1(R[k])+(k==='n'?'回':'%')});
+ draw();
+}
+function rows(){const ln=id=>(LANES.find(l=>l[0]===id)||['',''])[1];
+ $('etab').innerHTML='<thead><tr><th>工程</th><th>レーン</th><th>区分</th><th>時間(h)</th><th>AI効果</th><th>AIの当て方・メモ</th></tr></thead><tbody>'+S.map(d=>`<tr${d.f?' class="dim"':''}><td>${esc(d.t.replace('\n',' '))}${d.f==='br'?'（分岐）':d.f==='out'?'（LT外）':d.loop?'（1往復あたり）':''}</td><td>${esc(ln(d.l))}</td><td><select data-id="${d.id}" data-k="c" aria-label="区分">${Object.keys(CAT).map(k=>`<option value="${k}"${k===d.c?' selected':''}>${esc(CAT[k])}</option>`).join('')}</select></td><td><input type="number" min="0" step="0.5" value="${d.h}" data-id="${d.id}" data-k="h" aria-label="時間"></td><td><select data-id="${d.id}" data-k="ai" aria-label="AI効果">${AIL.map((t,i)=>`<option value="${i}"${i===d.ai?' selected':''}>${t}</option>`).join('')}</select></td><td>${esc(d.n)}</td></tr>`).join('')+'</tbody>'}
+function onEdit(e){const t=e.target,d=S.find(x=>x.id===t.dataset.id);if(!d)return;
+ if(t.dataset.k==='h'){const v=parseFloat(t.value);d.h=isFinite(v)&&v>=0?v:0}else if(t.dataset.k==='ai')d.ai=+t.value;else if(CAT[t.value])d.c=t.value;save();render()}
+$('etab').addEventListener('input',onEdit);$('etab').addEventListener('change',onEdit);
+RK.forEach(([id,k])=>{$(id).addEventListener('input',e=>{R[k]=+e.target.value;save();render()})});
+$('fitBtn').addEventListener('click',()=>{const on=$('sv').classList.toggle('fit');$('fitBtn').setAttribute('aria-pressed',on);$('fitBtn').textContent=on?'原寸で表示':'全体を1画面で表示'});
+$('reset').addEventListener('click',()=>{try{localStorage.removeItem(KEY)}catch(e){}load();RK.forEach(([id,k])=>{$(id).value=R[k]});rows();render();$('msg').textContent='初期値に戻しました'});
+$('copy').addEventListener('click',()=>{const t=['工程\tレーン\t区分\t時間(h)\tAI効果\tメモ'].concat(S.map(d=>[d.t.replace('\n',' ')+(d.f==='br'?'（分岐）':d.f==='out'?'（LT外）':''),(LANES.find(l=>l[0]===d.l)||['',''])[1],CAT[d.c],d.h,AIL[d.ai],d.n].join('\t'))).join('\n');
+ navigator.clipboard.writeText(t).then(()=>{$('msg').textContent='コピーしました。Excelやスプレッドシートに貼り付けられます'},()=>{$('msg').textContent='この環境ではコピーできませんでした'})});
+const FL={branch:'br',outside:'out'},EK={branch:'br',express:'ex',back:'bk',loop:'lp'};
+function boot(M){
+ LANES=M.lanes.map(l=>[String(l.id),String(l.name)]);
+ PH=M.phases.map(p=>[String(p.name),+p.fromSlot,+p.toSlot]);
+ DEF=M.steps.map(x=>({id:String(x.id),l:String(x.lane),s:+x.slot,t:String(x.label),c:CAT[x.category]?x.category:'work',h:+x.hours||0,ai:Math.min(3,Math.max(0,+x.ai||0)),f:FL[x.flag],loop:x.loop?1:0,n:String(x.note||'')}));
+ E=M.edges.map(e=>[String(e.from),String(e.to),EK[e.kind]]);
+ const d=M.defaults||{},ar=d.aiReductionPercent||{},lp=d.loop||{};
+ DR={3:+(ar[3]??60),2:+(ar[2]??30),1:+(ar[1]??10),n:+(lp.rounds??2),rr:+(lp.reductionPercent??50)};
+ NS=Math.max(...DEF.map(x=>x.s))+1;W=LX+NS*SW+16;LB=TOP+LANES.length*LH;CH=LB+22;H=CH+30;
+ load();RK.forEach(([id,k])=>{$(id).value=R[k]});rows();render();
+}
+fetch('../model/flow.yaml').then(r=>{if(!r.ok)throw new Error(r.status);return r.text()}).then(t=>boot(jsyaml.load(t))).catch(()=>{
+ $('sv').innerHTML='<p style="padding:24px">model/flow.yaml を読み込めませんでした。リポジトリのルートで <code>python3 -m http.server</code> を実行し、http://localhost:8000/viewer/ を開いてください（GitHub Pagesでも動きます）。</p>'});
+}
+</script>
+</body></html>

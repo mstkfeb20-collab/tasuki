@@ -1,0 +1,36 @@
+# 受け取り基準 lint（F1）のルール定義（雛形）
+# 故障の種類ごとに、解析を始めるのに必須の情報を定義する。
+# 満たしていなければ NEW → WAIT_ACCEPT に進めない。
+# 満たしていれば WAIT_ASSIGN → TRIAGE（受け取り拒否）はできない。
+
+version: 1
+common:
+  required:
+    - field: occurred_at        # 発生日時
+    - field: environment        # 発生環境（試験環境名・商用）
+    - field: build_version      # 版数
+    - field: steps_to_reproduce # 再現手順
+      min_length: 30
+fault_types:
+  screen_error:                 # 画面エラー
+    required:
+      - attachment: screenshot
+      - field: operation_user   # 操作ユーザーの権限・属性
+  batch_failure:                # バッチ異常
+    required:
+      - field: job_id
+      - attachment: job_log
+      - field: input_data_ref   # 入力データの所在（持ち出し可否を含む）
+  data_mismatch:                # データ不整合
+    required:
+      - field: expected_value
+      - field: actual_value
+      - field: record_key
+  performance:                  # 性能劣化
+    required:
+      - field: measured_value
+      - field: threshold
+      - attachment: metrics
+messages:
+  fail: "解析に必要な情報が不足しています: {missing}"
+  reject_blocked: "必須情報はそろっているため、受け取り拒否はできません。追加で必要な情報がある場合は「情報待ち」で依頼してください"

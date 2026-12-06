@@ -1,0 +1,66 @@
+# ステータス遷移 lint（F5・F16・F18）のルール定義（雛形）
+# 共通ステータス（docs/status-design.md）間の遷移ごとに条件を定義する。
+# enforce: block = 遷移を止める（ツール側で事前に止められる場合）
+#          flag  = 遷移後に検知し、コメントとラベルで知らせる（事後検知）
+
+version: 1
+transitions:
+  - from: NEW
+    to: WAIT_ACCEPT
+    rule: readiness            # lint/rules/readiness.yaml を評価
+    enforce: block
+
+  - from: WAIT_ASSIGN
+    to: TRIAGE
+    name: 受け取り拒否
+    require: [reject_reason, missing_items]
+    deny_if: readiness_passed
+    enforce: block
+
+  - from: INVESTIGATING
+    to: WAIT_INFO
+    require: [info_request_items, ball_holder_org]
+    on_enter:
+      increment: loop_count
+    escalate:
+      when: "loop_count >= 3"
+      to: PM
+
+  - from: WAIT_JUDGE
+    to: FIXING
+    require_any:
+      - [judge_meeting_id, judge_result]
+      - [express_approver, post_report_flag]   # 特急ルート
+    enforce: block
+
+  - from: [REVIEW, APPROVAL, RETEST]
+    to: FIXING
+    name: 差し戻し
+    require: [sendback_reason]
+    on_enter:
+      increment: sendback_count
+
+  - from: APPROVAL
+    to: WAIT_DEPLOY
+    require: [cause_category, injected_phase]
+    ai_check: F16              # 内容の妥当性は AI が判定（flag のみ）
+    enforce: block
+
+  - from: WAIT_RELEASE
+    to: RELEASE_APPROVAL
+    require: [fix_version]
+
+  - from: RELEASE_APPROVAL
+    to: RELEASED
+    require: [release_judge_id]
+    version_check: all_retested
+    enforce: block
+
+  - from: "*"
+    to: REJECTED
+    require: [reject_category]
+
+sla:
+  WAIT_ACCEPT: 8h
+  WAIT_ASSIGN: 4h
+  WAIT_INFO: 8h
