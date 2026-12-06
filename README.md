@@ -19,6 +19,7 @@ tasuki は、故障管理フローを時間の性質（作業・待ち・固定�
 tasuki/
 ├─ model/flow.yaml        フローモデル（レーン・工程・時間区分・AI効果・往復）。すべての元データ
 ├─ viewer/index.html      スイムレーンと試算のビューア（flow.yaml を読んで描画）
+├─ viewer/asis-tobe.html  担当別の As-Is / To-Be フロー（単体で開ける）
 ├─ docs/
 │  ├─ architecture.md     Redmine / Jira と連携する全体アーキテクチャ
 │  ├─ status-design.md    ステータス定義と遷移ルール

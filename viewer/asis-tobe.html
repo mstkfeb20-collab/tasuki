@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>担当別 As-Is と To-Be</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 実務の分析資料。tasukiビューアと同じ紙面
+   IDEA: 同じ担当レーンを上下に並べた業務フローの前後比較
+   PICTURE: As-Is と To-Be の2枚のスイムレーン。伝言・やり直しは赤、tasukiの自動処理はピンク、判断は濃色
+   COLOUR and TYPE: ice地にink、AIはhot pink、痛みは赤。Space Grotesk＋Inter＋Noto Sans JP
+   LAYOUT: 結論と手番の数→As-Is→To-Be→担当別の変化の表 */
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#dff1f7);--paper:light-dark(#f4fbfd,#0b3140);--muted:light-dark(#3d5c68,#9fc2cf);--line:light-dark(#06222e2e,#dff1f72e);--work:#ff2e7e;--pain:light-dark(#c2352b,#ff8a80);--painbg:light-dark(#ffe1dd,#4a1d1a);--band:light-dark(#d3eaf2,#0a2b38)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,"Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Space Grotesk","Noto Sans JP",sans-serif;font-weight:700;line-height:1.2;text-wrap:balance;margin:0}
+h1{font-size:clamp(26px,3.3vw,40px)}h2{font-size:clamp(20px,2.2vw,26px)}
+.band{padding:clamp(22px,3.2vw,48px) max(4vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.scroll{overflow-x:auto}.note{font-size:13px;color:var(--muted)}
+button{font:inherit;color:inherit}:focus-visible{outline:2px solid var(--work);outline-offset:2px}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:10px;border-bottom:1px solid var(--line)}th{font-size:13px;color:var(--muted);font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+
+<style>
+.lede{max-width:72ch;margin:12px 0 0;font-size:17px}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:20px;border-top:2px solid var(--ink)}
+.figs div{padding:10px 16px 2px 0}.figs b{display:block;font:700 clamp(24px,2.8vw,36px)/1.15 "Space Grotesk",sans-serif;white-space:nowrap}
+.figs span{font-size:13px;color:var(--muted)}.figs i{font-style:normal;color:var(--muted);font-weight:500;padding:0 6px}
+@media(max-width:700px){.figs{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header class="band"><div class="wrap">
+<h1>担当ごとに見ると、伝言・催促・やり直しが消え、判断が残る</h1>
+<p class="lede">As-Is では、情報が足りないたびに開発管理が伝言役になり、環境管理がログを取り直し、その往復が何度も繰り返される。To-Be では、その手番を tasuki の lint と AI が肩代わりし、人の手番は受け取り・作業の仕上げ・判断に絞られる。</p>
+<div class="figs">
+<div><b id="mHuman">–</b><span>人の手番（往復1回分で数えた場合）</span></div>
+<div><b id="mPain">–</b><span>伝言・催促・やり直しの手番（往復のたびに増える）</span></div>
+<div><b id="mDecide">–</b><span>判断の手番</span></div>
+</div>
+</div></header>
+
+<style>
+.tb{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;margin:0 0 10px}
+.lg{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;list-style:none;margin:0;padding:0}
+.lg i{display:inline-block;width:16px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:6px}
+.tg{min-height:44px;padding:0 16px;border-radius:8px;border:1.5px solid var(--ink);background:transparent;cursor:pointer;white-space:nowrap}
+.sv{overflow-x:auto;background:var(--paper);border-radius:10px;border:1px solid var(--line);margin-top:10px}
+.sv svg{display:block}.fit .sv svg{width:100%;height:auto}
+.sv text{font-family:Inter,"Noto Sans JP",sans-serif}
+.k-work rect{fill:var(--paper);stroke:var(--ink);stroke-width:1.2}.k-work text{fill:var(--ink)}
+.k-pain rect{fill:var(--painbg);stroke:var(--pain);stroke-width:1.6}.k-pain text{fill:var(--ink)}
+.k-decide rect{fill:var(--ink)}.k-decide text{fill:var(--bg)}
+.k-auto rect{fill:var(--work)}.k-auto text{fill:#06222e}
+.ed{fill:none;stroke:var(--ink);stroke-width:1.3}.ed.bk{stroke:var(--pain);stroke-dasharray:5 4;stroke-width:1.5}
+.fh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-top:26px}.fh .note{margin:0}
+figure{margin:0}
+</style>
+<section class="band" id="flows" style="padding-top:0"><div class="wrap">
+<div class="tb">
+<ul class="lg">
+<li><i style="background:var(--paper);outline:1.2px solid var(--ink)"></i>人の作業</li>
+<li><i style="background:var(--painbg);outline:1.6px solid var(--pain)"></i>伝言・催促・やり直し</li>
+<li><i style="background:var(--ink)"></i>判断</li>
+<li><i style="background:var(--work)"></i>tasuki（lint・AI）の自動処理</li>
+<li><i style="border-top:2px dashed var(--pain);border-radius:0;height:0;vertical-align:4px"></i>往復・受け取り拒否・差し戻し</li>
+</ul>
+<button class="tg" id="fit" aria-pressed="false">全体を1画面で表示</button>
+</div>
+<figure>
+<div class="fh"><h2>As-Is</h2><p class="note">情報が足りないたびに、赤い手番（依頼→伝言→回答→ログ取り直し→転送）が往復回数ぶん繰り返される</p></div>
+<div class="sv" id="svA"></div>
+</figure>
+<figure>
+<div class="fh"><h2>To-Be</h2><p class="note">tasuki のレーンが伝言と下調べを引き受け、人は受け取り・仕上げ・判断に集中する。不足情報は起票したその場で埋まる</p></div>
+<div class="sv" id="svB"></div>
+<figcaption class="note" style="margin-top:10px">横軸は手番の順序で、時間の長さではありません。To-Be が横に長く見えるのは自動処理の手番が増えるためで、人が動く手番は減っています。右端の「随時」の列は、流れの途中でいつでも発生する手番です。</figcaption>
+</figure>
+</div></section>
+
+<style>
+.rt td:first-child{font-weight:600;white-space:nowrap}
+.rt td:nth-child(4){color:var(--muted)}
+</style>
+<section class="band" style="background:var(--paper)"><div class="wrap">
+<h2 style="margin-bottom:14px">担当ごとの変化</h2>
+<div class="scroll"><table class="stack rt">
+<thead><tr><th>担当</th><th>As-Is</th><th>To-Be</th><th>仕事の重心</th></tr></thead>
+<tbody>
+<tr><td>起票者・顧客</td><td>何を書けば足りるか分からず自由に書く。数日後に「ログをください」と戻ってくる。状況が見えず問い合わせる</td><td>ログと環境情報が自動で添付され、足りない項目はその場で聞かれる。一度で受け付けられ、待ちの理由と予定が見える</td><td>作業 → 作業（往復なし）</td></tr>
+<tr><td>開発管理</td><td>全件を読んで振り分け、起票者とベンダーのあいだで伝言し、ボールの所在を追いかけて催促する</td><td>トリアージの提案を確認するだけ。催促と期限超過の連絡は通知が肩代わりし、滞留を見て手を打つ</td><td>伝言・催促 → 流れの管理と判断</td></tr>
+<tr><td>環境管理</td><td>五月雨のログ取得依頼に応え、取り直す。ログを渡してよいかを毎回判断する</td><td>取るべきログが手順で届く。ベンダーにはマスキング済みの要約が自動で渡る。枠待ちの数字が配分見直しの根拠になる</td><td>やり直し → 手順どおりの作業</td></tr>
+<tr><td>協力会社リーダー</td><td>情報の足りないチケットを受け取るか返すかで揉める。中身を読み込んで割り当て、レビューは全量を見る</td><td>受け取り基準を満たしたものだけが届き、揉めない。返すときは不足項目を指定するだけ。レビューは論点だけ</td><td>押し問答 → 受け取りと要所のレビュー</td></tr>
+<tr><td>協力会社開発</td><td>アクセスできないログを待ち、原因調査と影響範囲の調査を一から行う</td><td>原因の候補、ログの要約、影響範囲、修正とテストの下書きがそろった状態で着手する。待たされた時間はボール保持時間として記録される</td><td>調査の下準備 → 確定と仕上げ</td></tr>
+<tr><td>PM・会議体</td><td>会議で全件を読み上げ、資料は手作り。リードタイムが長い理由を説明できない</td><td>資料とチェックがそろった状態で判断だけを行う。リードタイムの内訳で、AI に投資すべき所と制度を変える所を分けて説明できる</td><td>確認 → 判断</td></tr>
+</tbody></table></div>
+</div></section>
+
+<script>
+{
+const LANES_A=[['rep','起票者・顧客'],['dev','開発管理'],['env','環境管理'],['vl','協力会社リーダー'],['vd','協力会社開発'],['pm','PM・会議体']];
+const LANES_B=[['rep','起票者・顧客'],['dev','開発管理'],['env','環境管理'],['ts','tasuki（lint・AI）'],['vl','協力会社リーダー'],['vd','協力会社開発'],['pm','PM・会議体']];
+const PH_A=[['起票・受付',0,2],['原因特定（情報の往復）',3,9],['対処方針・修正',10,14],['リリース',15,15],['随時',16,16]];
+const PH_B=[['起票・受付',0,5],['原因特定',6,9],['対処方針・修正',10,16],['リリース',17,18],['随時',19,19]];
+const A=[
+[0,'rep','自由記述で\n起票','work'],[1,'dev','全件読んで\n振り分け','work'],[2,'vl','中身を読んで\n割当','work'],[3,'vd','一から\n原因調査','work'],
+[4,'vd','追加情報を\n依頼','pain'],[5,'dev','起票者・環境へ\n伝言','pain'],[6,'rep','追記・回答','work'],[7,'env','ログ取得\n取り直し','pain'],
+[8,'dev','渡してよいか\n判断・転送','pain'],[9,'vd','再調査\n原因確定','work'],[10,'vd','影響範囲を\n手で調査','work'],[11,'pm','全件読み上げ\n判断','decide'],
+[12,'vd','修正','work'],[13,'vl','一次レビュー\n全量を見る','work'],[14,'dev','承認\n原因分類を目視','work'],[15,'pm','リリース判定\n資料は手作り','decide'],
+[16,'rep','状況が見えず\n問い合わせ','pain'],[16,'dev','ボールを追って\n催促','pain']];
+const EA=[[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,7],[7,8],[8,9],[9,10],[10,11],[11,12],[12,13],[13,14],[14,15],
+[2,1,'bk','受け取り拒否'],[9,4,'bk','情報不足で往復 ×n回'],[13,12,'bk','差し戻し']];
+const B=[
+[0,'rep','起票\nログ自動添付','work'],[1,'ts','受け取り基準lint\n不足を質問','auto','F1 F2 F3'],[2,'rep','その場で追記','work'],[3,'ts','トリアージ\n提案','auto','F4'],
+[4,'dev','提案を確認\n振り分け','decide'],[5,'vl','基準どおり\n受け取り・割当','work'],[6,'ts','原因候補\nログ取得手順','auto','F6 F8'],[7,'env','手順どおり\nログ取得','work'],
+[8,'ts','マスキング済み\n要約を共有','auto','F7'],[9,'vd','原因確定','work'],[10,'ts','影響分析\n判定資料','auto','F11 F12'],[11,'pm','判断だけ','decide'],
+[12,'ts','修正案・テスト\nAIレビュー','auto','F13 F14 F15'],[13,'vd','修正を\n仕上げる','work'],[14,'vl','論点だけ\nレビュー','work'],[15,'ts','原因分類\nlint','auto','F16'],
+[16,'dev','承認','decide'],[17,'ts','リリース判定\nlint・資料','auto','F18 F12'],[18,'pm','リリース判定','decide'],
+[19,'rep','待ちの理由と\n予定が見える','work'],[19,'dev','滞留を見て\n手を打つ','decide'],[19,'ts','ボール保持\n期限通知','auto','F5']];
+const EB=[[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,7],[7,8],[8,9],[9,10],[10,11],[11,12],[12,13],[13,14],[14,15],[15,16],[16,17],[17,18]];
+const $=id=>document.getElementById(id);
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LX=152,SW=120,NW=104,NH=60,TOP=56,LH=96;
+function draw(el,L,PH,N,E,label){
+ const NS=Math.max(...N.map(n=>n[0]))+1,W=LX+NS*SW+16,LB=TOP+L.length*LH,hasBk=E.some(e=>e[2]==='bk'),CH=LB+16,H=hasBk?CH+30:LB+12;
+ const pos=n=>{const li=L.findIndex(l=>l[0]===n[1]);const x=LX+n[0]*SW+(SW-NW)/2,y=TOP+li*LH+(LH-NH)/2;return{x,y,cx:x+NW/2,cy:y+NH/2}};
+ const P=N.map(pos);
+ let o=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}"><defs>
+<marker id="ah${el}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9z" style="fill:var(--ink)"/></marker>
+<marker id="ap${el}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9z" style="fill:var(--pain)"/></marker></defs>`;
+ L.forEach((l,i)=>{const y=TOP+i*LH,ts=l[0]==='ts';o+=`<rect x="0" y="${y}" width="${W}" height="${LH}" style="fill:${ts?'color-mix(in srgb,var(--work) 12%,transparent)':(i%2?'transparent':'var(--band)')}"/><text x="14" y="${y+LH/2}" dominant-baseline="central" style="fill:var(--ink);font-size:13px;font-weight:600">${esc(l[1])}</text>`});
+ o+=`<line x1="${LX-4}" y1="${TOP}" x2="${LX-4}" y2="${LB}" style="stroke:var(--ink)"/><text x="14" y="28" dominant-baseline="central" style="fill:var(--muted);font-size:12px">手番の順序 →</text>`;
+ PH.forEach(([n,a,b],i)=>{const x=LX+a*SW,w=(b-a+1)*SW;o+=`<rect x="${x+2}" y="10" width="${w-4}" height="34" rx="4" style="fill:${i%2?'var(--band)':'transparent'};stroke:var(--line)"/><text x="${x+w/2}" y="27" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink);font-size:13px;font-weight:600">${esc(n)}</text>`;
+  if(a>0)o+=`<line x1="${x}" y1="${TOP}" x2="${x}" y2="${LB}" style="stroke:var(--line);stroke-dasharray:3 4"/>`});
+ E.forEach(([a,b,k,t])=>{const p=P[a],q=P[b];let d;
+  if(k==='bk'){d=`M${p.cx} ${p.y+NH}V${CH}H${q.cx}V${q.y+NH+2}`;o+=`<path class="ed bk" d="${d}" marker-end="url(#ap${el})"/><text x="${(p.cx+q.cx)/2}" y="${CH+14}" text-anchor="middle" dominant-baseline="central" style="fill:var(--pain);font-size:12px;font-weight:600">${esc(t)}</text>`;return}
+  const x1=p.x+NW,y1=p.cy,x2=q.x-2,y2=q.cy;d=y1===y2?`M${x1} ${y1}H${x2}`:`M${x1} ${y1}H${q.x-(SW-NW)/2}V${y2}H${x2}`;
+  o+=`<path class="ed" d="${d}" marker-end="url(#ah${el})"/>`});
+ N.forEach((n,i)=>{const p=P[i],lines=n[2].split('\n'),sub=n[4];const rows=lines.length+(sub?1:0),y0=p.cy-(rows-1)*8;
+  o+=`<g class="k-${n[3]}"><rect x="${p.x}" y="${p.y}" width="${NW}" height="${NH}" rx="6"/>`;
+  lines.forEach((t,j)=>{o+=`<text x="${p.cx}" y="${y0+j*16}" text-anchor="middle" dominant-baseline="central" style="font-size:12px;font-weight:600">${esc(t)}</text>`});
+  if(sub)o+=`<text x="${p.cx}" y="${y0+lines.length*16}" text-anchor="middle" dominant-baseline="central" style="font-size:11px">${esc(sub)}</text>`;
+  o+='</g>'});
+ $(el).innerHTML=o+'</svg>';
+}
+draw('svA',LANES_A,PH_A,A,EA,'As-Isの故障対応フロー。情報不足のたびに依頼、伝言、回答、ログの取り直し、転送の手番が往復回数ぶん繰り返される');
+draw('svB',LANES_B,PH_B,B,EB,'To-Beの故障対応フロー。tasukiのレーンが受け取り基準の判定、不足情報の質問、原因候補、ログ要約、影響分析、レビュー、各種lintを担い、人は受け取り、仕上げ、判断を行う');
+const main=(N,last)=>N.filter(n=>n[0]<last);
+const cnt=(N,f)=>N.filter(f).length;
+const a=main(A,16),b=main(B,19);
+$('mHuman').innerHTML=`${cnt(a,n=>n[3]!=='auto')}<i>→</i>${cnt(b,n=>n[3]!=='auto')}`;
+$('mPain').innerHTML=`${cnt(a,n=>n[3]==='pain')}<i>→</i>${cnt(b,n=>n[3]==='pain')}`;
+$('mDecide').innerHTML=`${cnt(a,n=>n[3]==='decide')}<i>→</i>${cnt(b,n=>n[3]==='decide')}`;
+$('fit').addEventListener('click',()=>{const on=$('flows').classList.toggle('fit');$('fit').setAttribute('aria-pressed',on);$('fit').textContent=on?'原寸で表示':'全体を1画面で表示'});
+}
+</script>
+</body></html>
