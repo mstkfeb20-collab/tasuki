@@ -1,6 +1,6 @@
 # アーキテクチャ設計（Redmine / Jira）
 
-対象のチケット管理ツールは、まず Redmine と Jira の 2 つ。Jira は Cloud を前提に書き、Data Center は差分として扱う。
+対象のチケット管理ツールは、まず Redmine と Jira の 2 つ。Jira は Data Center（インターネット経由で到達可能）を主対象とし、将来のクラウド移行に備えて Cloud も同じアダプタで扱えるようにする。
 
 ## 1. 目的
 
@@ -90,19 +90,26 @@ AgentRun        { ticketId, function, zone, startedAt, finishedAt, commentRef }
 
 ## 5. Redmine と Jira の違い
 
-| 観点 | Redmine | Jira Cloud |
-|---|---|---|
-| イベント | 7.0 以降は標準の Webhook（チケットなど）。6.x 以前は redmine_webhook プラグインか、更新日時による差分ポーリング | 標準の Webhook |
-| 遷移履歴 | `issues/{id}.json?include=journals` の journals から status_id の変化を読む | `/rest/api/3/issue/{key}/changelog` |
-| 必須項目の事前ブロック | ワークフローの「フィールドに対する権限」で、ステータス×ロールごとに必須にできる | 標準の「フィールド必須」バリデーター |
-| 複雑な条件の事前ブロック | Redmine プラグイン（Ruby）を作る。作らない場合は事後検知 | Forge の `jira:workflowValidator`（会社管理プロジェクトのみ）。Jira 式か関数で判定する |
-| ボール保持組織 | リスト型カスタムフィールド。担当者にグループを割り当てる設定も使える | 選択型カスタムフィールド。Automation で担当者から自動設定もできる |
-| 往復回数 | tasuki が数えて数値カスタムフィールドに書き戻す | 同左（Automation でも数えられる） |
-| リリースの束ね | 対象バージョン | Fix Version |
-| 協力会社の閲覧範囲 | ロールとプロジェクトの権限 | 権限スキームと課題セキュリティ |
-| 配置 | オンプレミスが多い。tasuki も同じネットワークに置ける | Webhook の受け口を外から届く場所に置くか、受け口を Forge アプリ側に持つ |
+| 観点 | Redmine | Jira Data Center（主対象） | Jira Cloud（移行後） |
+|---|---|---|---|
+| イベント | 7.0 以降は標準の Webhook（チケットなど）。6.x 以前は redmine_webhook プラグインか、更新日時による差分ポーリング | 管理画面の Webhook | 標準の Webhook |
+| 認証 | API キー | 個人アクセストークン（PAT、8.14 以降） | API トークン／OAuth |
+| 遷移履歴 | `issues/{id}.json?include=journals` の journals から status_id の変化を読む | REST API v2 の `expand=changelog` | `/rest/api/3/issue/{key}/changelog` |
+| 必須項目の事前ブロック | ワークフローの「フィールドに対する権限」で、ステータス×ロールごとに必須にできる | 標準の「フィールド必須」バリデーター | 同左 |
+| 複雑な条件の事前ブロック | Redmine プラグイン（Ruby）を作る。作らない場合は事後検知 | 導入済みのアドオン（ScriptRunner など）があれば使う。新規開発はしない（後述） | Forge の `jira:workflowValidator`（会社管理プロジェクトのみ） |
+| ボール保持組織 | リスト型カスタムフィールド。担当者にグループを割り当てる設定も使える | 選択型カスタムフィールド | 選択型カスタムフィールド。Automation で担当者から自動設定もできる |
+| 往復回数 | tasuki が数えて数値カスタムフィールドに書き戻す | 同左 | 同左（Automation でも数えられる） |
+| リリースの束ね | 対象バージョン | Fix Version | Fix Version |
+| 協力会社の閲覧範囲 | ロールとプロジェクトの権限 | 権限スキームと課題セキュリティ | 同左 |
+| 配置 | オンプレミス。tasuki も同じネットワークに置ける | インターネット経由で到達できるため、tasuki の置き場所は自由。Webhook の受け口は Jira から届く場所に置く | Webhook の受け口を外から届く場所に置く |
 
-Jira Data Center の場合、事前ブロックは Forge ではなく、P2 プラグインか ScriptRunner などの既存アドオンで実装する。
+### Jira Data Center の扱い
+
+Atlassian は Data Center 製品のサポート終了を 2029 年 3 月 28 日と発表しており、Marketplace への新しい Data Center アプリの登録も 2025 年 12 月で締め切られている。そのため次の方針を取る。
+
+- Data Center 向けの事前ブロック（T2）は新規に作らない。T1（標準の必須化）と T3（事後検知）だけで運用する
+- アダプタは REST API v2（Data Center）と v3（Cloud）の両方に対応させ、クラウド移行時はアダプタの切り替えと Forge バリデーターの追加だけで済むようにする
+- Microsoft の Power Automate／Copilot Studio 標準の Jira コネクタは Jira Cloud 向けで、Data Center の PAT では認証できない。M365 側から Jira を触る場合は、Jira に直接つながず tasuki の API を経由する（7 章）
 
 ## 6. lint の強制方式
 
@@ -111,7 +118,7 @@ Jira Data Center の場合、事前ブロックは Forge ではなく、P2 プ�
 | 段階 | 仕組み | 向いているルール |
 |---|---|---|
 | T1 ツール標準の必須化 | Redmine のフィールド権限、Jira の標準バリデーター | 単純な必須項目（差し戻し理由、却下理由区分、対象バージョン） |
-| T2 事前ブロック | Jira：Forge バリデーター／Redmine：プラグイン | 故障の種類で変わる受け取り基準（F1）、受け取り拒否の禁止、判定会議 ID の必須化 |
+| T2 事前ブロック | Redmine：プラグイン／Jira DC：導入済みアドオンがある場合のみ／Jira Cloud：Forge バリデーター | 故障の種類で変わる受け取り基準（F1）、受け取り拒否の禁止、判定会議 ID の必須化 |
 | T3 事後検知 | Webhook → Lint Engine → コメントとラベル（`tasuki:lint-NG`）で通知 | 上記以外すべて。往復回数のエスカレーション、AI による妥当性判定（F16）、バージョン全件の再テスト確認（F18） |
 
 最初は T1 と T3 で始め、事後検知で違反が多いと分かったルールだけを T2 に上げる。T3 では遷移を自動で戻さない（現場の混乱が大きいため）。
@@ -128,6 +135,27 @@ Lint Engine は TypeScript で書く。Forge のバリデーターも JavaScript
 - 2 つのゾーンのあいだに直接の通信路を作らない。受け渡しはすべてチケット上に残るので、何がいつ誰に渡ったかが監査できる
 - マスキングの規則（個人情報、顧客データ、認証情報）は直営ゾーンで持ち、F7 の出力に必ず適用する
 - LLM の呼び出し先はゾーンごとに決める。データの持ち出し条件が違うため、同じエンドポイントを前提にしない
+- 協力会社は同じチケット管理ツールに直接アカウントを持つため、ベンダー側の Agent Runner はベンダー用アカウントの権限でチケット API を直接読む（同期の仕組みは不要）
+
+### LLM と M365 の使い分け
+
+直営ゾーンでは M365（Copilot、Copilot Studio）と Claude、ベンダーゾーンでは Copilot か Claude を使う想定。役割を次のように分ける。
+
+| 役割 | 担い手 | 理由 |
+|---|---|---|
+| イベント駆動の自動処理（F1〜F4、F7、F8、F16、F18、F19） | Agent Runner（コード）から Claude などの API を呼ぶ | Webhook を起点に確実に動かし、マスキングや lint と同じ処理系に置くため |
+| 人が話しかける窓口（チケットの状況確認、判定会議の準備、品質分析の深掘り） | Copilot Studio のエージェント（Teams） | 直営のメンバーが普段使う場所で使え、議事録や会議資料（F12）を M365 側に残せるため |
+| コードを読む解析（F6、F9、F11、F13、F15、F17） | ベンダーゾーンの Agent Runner から Claude Code／GitHub Copilot | ソースコードがベンダー環境にあり、外に出さずに済むため |
+
+Copilot Studio からは Redmine・Jira に直接つながず、tasuki の API を 1 本のカスタムコネクタとして呼ぶ。こうすると、ツールの違いや Jira Data Center の認証の問題を Copilot Studio 側で抱えずに済み、AI 利用の記録（B4）もすべて tasuki に集まる。
+
+```mermaid
+flowchart LR
+  T["Teams / Copilot Studio"] -- "カスタムコネクタ" --> API["tasuki API"]
+  API --> ES[("Event Store・Metrics")]
+  API --> AD["Tracker Adapter"]
+  AD --> RM[(Redmine)] & JR[(Jira DC)]
+```
 
 ## 8. AI 機能の起動
 
@@ -181,10 +209,18 @@ tasuki/
 | P3 解析系の AI | ベンダーゾーンで F6・F9・F11・F13（B2 の合意後） | AI 効果 KPI・AI 品質 KPI |
 | P4 事前ブロック | 違反の多いルールだけを T2 へ | 受け取り拒否と承認漏れの解消 |
 
-## 11. 未決事項
+## 11. 決定事項と未決事項
 
-- Redmine のバージョン（7.0 以上か）と、プラグインを入れられるか
-- Jira は Cloud か Data Center か。対象プロジェクトは会社管理か
-- 協力会社は同じチケット管理ツールに直接アカウントを持つか、自社側のツールと同期しているか
-- 各ゾーンから使える LLM と、データの持ち出し条件
+決定事項
+
+- Redmine：バージョン・プラグイン導入とも問題なし
+- Jira：Data Center と思われ、インターネット経由で到達できる（URL が `*.atlassian.net` でなければ Data Center）
+- 協力会社：同じチケット管理ツールに直接アカウントを持つ
+- LLM：Copilot または Claude。直営ゾーンは M365（Copilot、Copilot Studio）も利用可
+
+未決事項
+
+- Jira Data Center のバージョン（PAT が使える 8.14 以上か）と、ScriptRunner などのアドオンが入っているか
+- Jira のクラウド移行の予定（2029 年のサポート終了までの計画）
+- ベンダーゾーンで使う LLM の契約主体（自社が用意するか、協力会社の契約か）と、データの持ち出し条件
 - 既存ワークフローをどこまで変えてよいか（待ちステータスの追加が通るか）
