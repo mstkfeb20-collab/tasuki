@@ -277,7 +277,8 @@ function boot(M){
  NS=Math.max(...DEF.map(x=>x.s))+1;W=LX+NS*SW+16;LB=TOP+LANES.length*LH;CH=LB+22;H=CH+30;
  load();RK.forEach(([id,k])=>{$(id).value=R[k]});rows();render();
 }
-fetch('../model/flow.yaml').then(r=>{if(!r.ok)throw new Error(r.status);return r.text()}).then(t=>boot(jsyaml.load(t))).catch(()=>{
+const inl=document.getElementById('model-inline');
+(inl?Promise.resolve(inl.textContent):fetch('../model/flow.yaml').then(r=>{if(!r.ok)throw new Error(r.status);return r.text()})).then(t=>boot(jsyaml.load(t))).catch(()=>{
  $('sv').innerHTML='<p style="padding:24px">model/flow.yaml を読み込めませんでした。リポジトリのルートで <code>python3 -m http.server</code> を実行し、http://localhost:8000/viewer/ を開いてください（GitHub Pagesでも動きます）。</p>'});
 }
 </script>

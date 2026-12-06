@@ -38,6 +38,13 @@ python3 -m http.server 8000
 
 GitHub Pages を有効にすれば、`/viewer/` でそのまま公開できる。
 
+サーバーを立てずに 1 ファイルで開きたい場合は、flow.yaml を埋め込んだビューアを作る。
+
+```sh
+python3 tools/build-standalone.py
+# dist/tasuki-viewer.html をブラウザで開く
+```
+
 ## 時間の区分
 
 | 区分 | 例 | 縮める手段 |
