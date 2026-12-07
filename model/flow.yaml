@@ -1,6 +1,6 @@
 # tasuki フローモデル
 # レーン（担当）・フェーズ・工程・時間区分・AI効果・往復ループを定義する。
-# viewer/index.html とlintのルールは、このファイルを共通の元データとして読む。
+# viewer/index.html（tools/build-viewer.py で埋め込み）とlintのルールは、このファイルを共通の元データとして使う。
 #
 # steps[].category: work | wait | fixed | proc
 # steps[].ai:       0=なし 1=小 2=中 3=大（defaults.aiReductionPercent の率で短縮）

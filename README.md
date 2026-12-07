@@ -18,33 +18,29 @@ tasuki は、故障管理フローを時間の性質（作業・待ち・固定�
 ```
 tasuki/
 ├─ model/flow.yaml        フローモデル（レーン・工程・時間区分・AI効果・往復）。すべての元データ
-├─ viewer/index.html      スイムレーンと試算のビューア（flow.yaml を読んで描画）
+├─ viewer/index.html      スイムレーンと試算のビューア（flow.yaml を埋め込み済み、単体で開ける）
 ├─ viewer/asis-tobe.html  担当別の As-Is / To-Be フロー（単体で開ける）
 ├─ docs/
 │  ├─ architecture.md     Redmine / Jira と連携する全体アーキテクチャ
 │  ├─ status-design.md    ステータス定義と遷移ルール
 │  ├─ kpi.md              時間の性質ごとの KPI の持ち方
 │  └─ ai-functions.md     AI 機能一覧（lint・共通基盤を含む）
-└─ lint/rules/            受け取り基準 lint・ステータス遷移 lint のルール定義（雛形）
+├─ lint/rules/            受け取り基準 lint・ステータス遷移 lint のルール定義（雛形）
+└─ tools/build-viewer.py  flow.yaml をビューアに埋め込む
 ```
 
 ## ビューアを開く
 
-`fetch` で `model/flow.yaml` を読むため、ファイルを直接開くのではなく HTTP で配信する。
+`viewer/index.html` と `viewer/asis-tobe.html` は、どちらもファイル単体で動く。ダウンロードしてブラウザで開くだけでよい（サーバー不要）。
+
+`model/flow.yaml` を変更したら、ビューアへの埋め込みを更新する。
 
 ```sh
-python3 -m http.server 8000
-# http://localhost:8000/viewer/ を開く
+pip install pyyaml
+python3 tools/build-viewer.py
 ```
 
-GitHub Pages を有効にすれば、`/viewer/` でそのまま公開できる。
-
-サーバーを立てずに 1 ファイルで開きたい場合は、flow.yaml を埋め込んだビューアを作る。
-
-```sh
-python3 tools/build-standalone.py
-# dist/tasuki-viewer.html をブラウザで開く
-```
+埋め込みが `flow.yaml` と食い違っていると、GitHub Actions のチェックが失敗する。
 
 ## 時間の区分
 
