@@ -1,0 +1,14 @@
+開発管理:
+  people: 2
+  statuses:
+  - 受付
+  - 修正承認
+協力会社:
+  people: 4
+  statuses:
+  - 調査中
+  - 修正中
+テスト担当:
+  people: 2
+  statuses:
+  - 再テスト

@@ -20,6 +20,8 @@ tasuki/
 ├─ model/flow.yaml        フローモデル（レーン・工程・時間区分・AI効果・往復）。すべての元データ
 ├─ viewer/index.html      スイムレーンと試算のビューア（flow.yaml を埋め込み済み、単体で開ける）
 ├─ viewer/asis-tobe.html  担当別の As-Is / To-Be フロー（単体で開ける）
+├─ viewer/forecast.html  故障チケットの渋滞予測の結果（単体で開ける）
+├─ sim/                   渋滞予測のシミュレーターとダミーデータ
 ├─ docs/
 │  ├─ architecture.md     Redmine / Jira と連携する全体アーキテクチャ
 │  ├─ status-design.md    ステータス定義と遷移ルール
